@@ -130,11 +130,22 @@ function createApprovalHarness() {
     async $executeRaw() {
       return 0;
     },
+    workspaceMember: {
+      async findFirst(args: { where: { workspaceId: string; userId: string } }) {
+        return args.where.workspaceId === workspaceId &&
+          args.where.userId === userId
+          ? { id: workspaceId, role: "admin" }
+          : null;
+      },
+    },
     workspace: {
       async findFirst(args: { where: { id: string; ownerId: string } }) {
         return args.where.id === workspaceId && args.where.ownerId === userId
           ? { id: workspaceId }
           : null;
+      },
+      async findUnique() {
+        return { ownerId: userId };
       },
     },
     approval: {
@@ -373,8 +384,8 @@ function createApprovalHarness() {
       },
     },
     workspaces: {
-      async isOwner(_userId, requestedWorkspaceId) {
-        return requestedWorkspaceId === workspaceId;
+      async roleFor(_userId, requestedWorkspaceId) {
+        return requestedWorkspaceId === workspaceId ? "admin" : null;
       },
     },
     storage: {

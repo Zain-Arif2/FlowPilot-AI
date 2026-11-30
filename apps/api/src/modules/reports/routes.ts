@@ -20,7 +20,7 @@ export function createReportRouter(
   const router = Router();
   router.use(authenticate);
   const authorizeWorkspace = createWorkspaceAuthorization(({ userId, workspaceId }) =>
-    workspaces.verifyOwner(userId, workspaceId),
+    workspaces.roleFor(userId, workspaceId),
   );
 
   router.get("/:workspaceId/reports", authorizeWorkspace, async (request, response) => {

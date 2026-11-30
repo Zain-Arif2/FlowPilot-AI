@@ -58,9 +58,10 @@ inspected source is the baseline for the phased roadmap.
 
 - **Decision**: Preserve the existing transaction-local `userId` and verified
   `workspaceId`, workspace-scoped repositories, and default-deny RLS. The
-  current source checks workspace ownership. Phase D adds membership-aware
-  server authorization and RLS; it does not remove tenant scoping or the
-  separate migration role.
+  Phase D code checks active membership and role in server middleware,
+  repositories, and workers. Its additive migration replaces owner-only RLS
+  predicates without removing tenant scoping or the separate migration role.
+  The migration is unapplied, so live database/RLS behavior remains unverified.
   Add composite workspace foreign keys so rows cannot refer across tenants.
 - **Rationale**: Application predicates provide clear domain authorization;
   RLS limits damage from an accidentally unscoped query. PostgreSQL documents
@@ -83,9 +84,10 @@ inspected source is the baseline for the phased roadmap.
 - **Decision**: Preserve the implemented email/password authentication,
   Argon2id password hashing, short-lived access and rotating refresh JWTs in
   `HttpOnly`, `Secure`, `SameSite=Lax` cookies, refresh-token hashes, and
-  origin/CSRF checks. Phase A adds first/last name and changes registration to
+  origin/CSRF checks. Phase A added first/last name and changed registration to
   create the account without issuing cookies; successful registration directs
-  the user to login. Phase D introduces membership roles.
+  the user to login. Phase D maps the workspace owner to Admin and adds
+  membership roles.
 - **Rationale**: This supplies the registration and sign-in flows without
   introducing an unspecified identity provider. OWASP recommends adaptive
   password hashing and high-entropy session identifiers with secure cookie
@@ -241,7 +243,7 @@ inspected source is the baseline for the phased roadmap.
 - Phase C handles complaint/FAQ analysis and creates drafts/reports only.
   Agents never send replies, connect to external customer systems, use open-web
   research, or run user/model-supplied code.
-- Phase D introduces team roles and invitations. No email service is added;
+- Phase D implements team roles and invitations without adding email service;
   invitations are copyable, single-use, expiring links bound to email/role.
 - Store only sanitized execution metadata in logs. Keep the current production
   OpenRouter privacy policy; free-model/strict-JSON compatibility with that

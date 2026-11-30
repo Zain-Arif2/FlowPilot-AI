@@ -362,6 +362,17 @@ function createInMemoryDeletionHarness() {
     async $executeRaw() {
       return 0;
     },
+    workspaceMember: {
+      async findFirst(args: { where: { workspaceId: string; userId: string } }) {
+        return workspaces.some(
+          (item) =>
+            item.id === args.where.workspaceId &&
+            item.ownerId === args.where.userId,
+        )
+          ? { id: args.where.workspaceId, role: "admin" }
+          : null;
+      },
+    },
     workspace: {
       async findFirst(args: { where: { id: string; ownerId: string } }) {
         return (

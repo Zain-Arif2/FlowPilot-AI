@@ -8,7 +8,10 @@ import {
   UuidSchema,
 } from "@flowpilot/shared";
 import { HttpError } from "../../errors/api-error.js";
-import { createWorkspaceAuthorization } from "../../middleware/workspace.js";
+import {
+  createWorkspaceAuthorization,
+  requireWorkspaceRole,
+} from "../../middleware/workspace.js";
 import type { DocumentService, WorkspaceService } from "../../services/contracts.js";
 import { parseInput } from "../../validation.js";
 import type { AppConfig } from "../../config.js";
@@ -28,7 +31,7 @@ export function createDocumentRouter(
   const router = Router();
   router.use(authenticate);
   const authorizeWorkspace = createWorkspaceAuthorization(({ userId, workspaceId }) =>
-    workspaces.verifyOwner(userId, workspaceId),
+    workspaces.roleFor(userId, workspaceId),
   );
 
   router.get(
@@ -48,6 +51,7 @@ export function createDocumentRouter(
   router.post(
     "/:workspaceId/documents",
     authorizeWorkspace,
+    requireWorkspaceRole("admin", "member"),
     async (request, response) => {
       const user = request.authUser;
       const workspaceId = request.params.workspaceId;
@@ -63,6 +67,7 @@ export function createDocumentRouter(
   router.put(
     "/:workspaceId/documents/:documentId/upload",
     authorizeWorkspace,
+    requireWorkspaceRole("admin", "member"),
     express.raw({
       type: supportedDocumentContentTypes,
       limit: config.DOCUMENT_MAX_BYTES,
@@ -111,6 +116,7 @@ export function createDocumentRouter(
   router.post(
     "/:workspaceId/documents/:documentId/complete",
     authorizeWorkspace,
+    requireWorkspaceRole("admin", "member"),
     async (request, response) => {
       const user = request.authUser;
       const { workspaceId, documentId } = request.params;
@@ -130,6 +136,7 @@ export function createDocumentRouter(
   router.delete(
     "/:workspaceId/documents/:documentId",
     authorizeWorkspace,
+    requireWorkspaceRole("admin", "member"),
     async (request, response) => {
       const user = request.authUser;
       const { workspaceId, documentId } = request.params;

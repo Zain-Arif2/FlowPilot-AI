@@ -3,11 +3,10 @@ info:
   title: FlowPilot AI API
   version: 2.0.0
   description: >
-    Phases A and B are implemented on feat/phase-b. Agent execution operations
-    require the additive Phase B migration to be reviewed and applied before
-    runtime use. Phases C and D remain planned. Existing workflow APIs remain
-    available under Advanced. Tenant isolation and server-side authorization
-    remain mandatory.
+    Phases A through D are implemented on feat/phase-d. Their additive database
+    migrations have not been applied; database-backed RLS behavior remains
+    unverified. Existing workflow APIs remain available under Advanced. Tenant
+    isolation and server-side authorization remain mandatory.
 servers:
   - url: /api/v1
 security:
@@ -38,7 +37,7 @@ paths:
       operationId: register
       security: []
       summary: Register an account; login is a separate step
-      description: Phase A target. Creates the account without an authenticated session or Set-Cookie response.
+      description: Creates the account without an authenticated session or Set-Cookie response.
       requestBody:
         required: true
         content:
@@ -136,10 +135,10 @@ paths:
     get:
       operationId: listWorkspaces
       summary: List workspaces accessible to the current user
-      description: Owner-only in the current baseline; membership-aware in Phase D.
+      description: Requires active workspace membership; all roles remain tenant scoped.
       responses:
         '200':
-          description: Owned workspaces
+          description: Workspaces accessible to the authenticated user
           content:
             application/json:
               schema:
@@ -171,7 +170,8 @@ paths:
       - $ref: '#/components/parameters/WorkspaceId'
     patch:
       operationId: renameWorkspace
-      summary: Rename an owned workspace
+      summary: Rename an Admin-accessible workspace
+      description: Only an active workspace Admin may rename it.
       requestBody:
         required: true
         content:
@@ -551,7 +551,7 @@ paths:
     post:
       operationId: decideApproval
       summary: Approve or reject a pending report replacement
-      description: Only the owner of workspaceId may decide; approval atomically verifies the expected report revision before replacing content.
+      description: Reviewers and Admins may decide; approval atomically verifies the expected report revision before replacing content.
       requestBody:
         required: true
         content:
@@ -579,6 +579,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
   /workspaces/{workspaceId}/approvals/{approvalId}:
@@ -592,20 +594,22 @@ paths:
           format: uuid
     get:
       operationId: getApproval
-      summary: Get owner-authorized approval scope and pending report content
+      summary: Get reviewer-authorized approval scope and pending report content
       description: >
-        Only the owner of workspaceId may retrieve these details. Proposed
+        Only a Reviewer or Admin of workspaceId may retrieve these details. Proposed
         content is present only while the approval is pending and is never
         included in the approval list response.
       responses:
         '200':
-          description: Approval details scoped to the owning workspace
+          description: Approval details scoped to the workspace
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApprovalDetail'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
   /workspaces/{workspaceId}/approvals:
@@ -613,8 +617,8 @@ paths:
       - $ref: '#/components/parameters/WorkspaceId'
     get:
       operationId: listApprovals
-      summary: List owner-authorized approval summaries without proposed content
-      description: Only the owner of workspaceId may list approvals. Retrieve proposed content through the approval detail endpoint.
+      summary: List workspace approval summaries without proposed content
+      description: Active workspace members may list approval summaries. Retrieve proposed content through the Reviewer/Admin-only detail endpoint.
       parameters:
         - name: status
           in: query
@@ -795,7 +799,7 @@ paths:
     patch:
       operationId: updateReplyDraft
       summary: Edit a reply draft
-      description: Editing is workspace-scoped; Phase D adds Member/Admin role enforcement.
+      description: Editing is workspace-scoped; Admins and Members may edit drafts.
       requestBody:
         required: true
         content:
@@ -835,7 +839,7 @@ paths:
     post:
       operationId: decideReplyDraft
       summary: Approve or reject a reply draft revision
-      description: Records the decision actor and time; Phase D adds Reviewer/Admin role enforcement.
+      description: Records the decision actor and time; Reviewers and Admins may decide drafts.
       requestBody:
         required: true
         content:
@@ -868,7 +872,7 @@ paths:
     get:
       operationId: listWorkspaceMembers
       summary: List workspace members
-      description: Phase D target; Admin-only management data, tenant scoped.
+      description: Available to active workspace members; tenant-scoped membership data.
       responses:
         '200':
           description: Members and their roles
@@ -885,11 +889,11 @@ paths:
       - $ref: '#/components/parameters/WorkspaceId'
     get:
       operationId: listWorkspaceInvites
-      summary: List active workspace invitations
-      description: Phase D target; Admin-only.
+      summary: List workspace invitations
+      description: Admin-only; returns invitation lifecycle state without raw tokens.
       responses:
         '200':
-          description: Active invitations without raw tokens
+          description: Invitations without raw tokens
           content:
             application/json:
               schema:
@@ -899,7 +903,7 @@ paths:
     post:
       operationId: createWorkspaceInvite
       summary: Create a copyable, single-use invitation link
-      description: Phase D target; hashes token at rest, binds normalized email and role, and does not send email.
+      description: Hashes the token at rest, binds normalized email and role, and does not send email.
       requestBody:
         required: true
         content:
@@ -908,7 +912,7 @@ paths:
               $ref: '#/components/schemas/CreateWorkspaceInviteRequest'
       responses:
         '201':
-          description: Invitation created; raw link returned once
+          description: Invitation created; raw token returned once for link creation
           content:
             application/json:
               schema:
@@ -929,7 +933,7 @@ paths:
     delete:
       operationId: revokeWorkspaceInvite
       summary: Revoke an unused invitation
-      description: Phase D target; Admin-only.
+      description: Admin-only.
       responses:
         '204':
           description: Invitation revoked
@@ -947,7 +951,7 @@ paths:
     patch:
       operationId: changeWorkspaceMemberRole
       summary: Change a member's role
-      description: Phase D target; Admin-only; the last Admin cannot be demoted.
+      description: Admin-only; the last Admin cannot be demoted.
       requestBody:
         required: true
         content:
@@ -974,7 +978,7 @@ paths:
     delete:
       operationId: removeWorkspaceMember
       summary: Remove a workspace member
-      description: Phase D target; Admin-only; the last Admin cannot be removed and access is revoked immediately.
+      description: Admin-only; the last Admin cannot be removed and access is revoked immediately.
       responses:
         '204':
           description: Member removed
@@ -982,11 +986,11 @@ paths:
           $ref: '#/components/responses/Conflict'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /workspace-invites/accept:
+  /workspaces/invites/accept:
     post:
       operationId: acceptWorkspaceInvite
       summary: Accept a single-use invitation for the signed-in email
-      description: Phase D target; rejects expired, revoked, used, or email-mismatched links.
+      description: Rejects expired, revoked, used, or email-mismatched links.
       requestBody:
         required: true
         content:
@@ -998,15 +1002,15 @@ paths:
               properties:
                 token:
                   type: string
-                  minLength: 32
-                  maxLength: 256
+                  minLength: 40
+                  maxLength: 128
       responses:
-        '201':
-          description: Membership created
+        '200':
+          description: Invitation accepted and membership created
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WorkspaceMember'
+                $ref: '#/components/schemas/WorkspaceInviteAcceptance'
         '409':
           $ref: '#/components/responses/Conflict'
         '404':
@@ -1188,6 +1192,8 @@ components:
         createdAt:
           type: string
           format: date-time
+        role:
+          $ref: '#/components/schemas/WorkspaceRole'
     DocumentUploadRequest:
       type: object
       additionalProperties: false
@@ -1859,14 +1865,21 @@ components:
     WorkspaceMember:
       type: object
       additionalProperties: false
-      required: [userId, email, role, createdAt]
+      required: [id, userId, email, firstName, lastName, role, createdAt]
       properties:
+        id:
+          type: string
+          format: uuid
         userId:
           type: string
           format: uuid
         email:
           type: string
           format: email
+        firstName:
+          type: [string, 'null']
+        lastName:
+          type: [string, 'null']
         role:
           $ref: '#/components/schemas/WorkspaceRole'
         createdAt:
@@ -1885,7 +1898,7 @@ components:
     WorkspaceInvite:
       type: object
       additionalProperties: false
-      required: [id, email, role, expiresAt]
+      required: [id, email, role, expiresAt, revokedAt, usedAt, createdAt]
       properties:
         id:
           type: string
@@ -1904,23 +1917,35 @@ components:
         usedAt:
           type: [string, 'null']
           format: date-time
+        createdAt:
+          type: string
+          format: date-time
     CreatedWorkspaceInvite:
       type: object
       additionalProperties: false
-      required: [id, email, role, expiresAt, inviteUrl]
+      required: [id, token, expiresAt]
       properties:
         id:
           type: string
           format: uuid
-        email:
+        token:
           type: string
-          format: email
-        role:
-          $ref: '#/components/schemas/WorkspaceRole'
+          minLength: 40
+          maxLength: 128
         expiresAt:
           type: string
           format: date-time
-        inviteUrl:
+    WorkspaceInviteAcceptance:
+      type: object
+      additionalProperties: false
+      required: [workspaceId, workspaceName, role]
+      properties:
+        workspaceId:
           type: string
-          format: uri
-          description: Raw single-use link returned once; never stored or logged.
+          format: uuid
+        workspaceName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        role:
+          $ref: '#/components/schemas/WorkspaceRole'

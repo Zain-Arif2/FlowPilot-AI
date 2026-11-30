@@ -146,7 +146,7 @@ interface WorkerReports {
     input: Parameters<ReportRepository["create"]>[1],
   ): Promise<{ readonly id: string; readonly content: unknown }>;
 }
-type WorkerWorkspaces = Pick<WorkspaceRepository, "isOwner">;
+type WorkerWorkspaces = Pick<WorkspaceRepository, "roleFor">;
 type WorkerStorage = Pick<
   ReturnTypeOfWorkerStorage,
   "readObject" | "putObject" | "deleteObject"
@@ -536,7 +536,9 @@ export function createWorkflowExecutionProcessor(dependencies: {
               },
             },
             (userId, workspaceId) =>
-              dependencies.workspaces.isOwner(userId, workspaceId),
+              dependencies.workspaces
+                .roleFor(userId, workspaceId)
+                .then((role) => role !== null),
             async (workspaceId, candidateDocumentId) => {
               const source = await dependencies.documents.findById(
                 { userId: tenant.userId, workspaceId },

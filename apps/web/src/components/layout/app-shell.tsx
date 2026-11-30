@@ -10,6 +10,7 @@ import {
   Menu,
   Plus,
   ShieldCheck,
+  UsersRound,
   Workflow,
   X,
 } from "lucide-react";
@@ -20,6 +21,7 @@ import { Skeleton } from "../ui/skeleton.js";
 export type AppView =
   | "home"
   | "support-history"
+  | "team"
   | "advanced"
   | "overview"
   | "builder"
@@ -37,6 +39,7 @@ interface NavItem {
 const NAV_ITEMS: readonly NavItem[] = [
   { id: "home", label: "Home", icon: LayoutDashboard },
   { id: "support-history", label: "History", icon: History },
+  { id: "team", label: "Team", icon: UsersRound },
   { id: "advanced", label: "Advanced", icon: Workflow },
 ];
 
@@ -74,6 +77,7 @@ export function AppShell({
     {
       home: { label: "Home" },
       "support-history": { label: "History" },
+      team: { label: "Team" },
       advanced: { label: "Advanced" },
       overview: { label: "Workflow overview" },
       builder: { label: "Workflow Builder" },
@@ -220,7 +224,7 @@ export function AppShell({
           const isActive =
             activeView === item.id ||
             (item.id === "advanced" &&
-              !["home", "support-history", "advanced"].includes(activeView));
+            !["home", "support-history", "team", "advanced"].includes(activeView));
           return (
             <button
               key={item.id}

@@ -4,6 +4,7 @@ import type { WorkflowRepository } from "@flowpilot/db/repositories";
 import type { WorkflowDefinition } from "@flowpilot/shared";
 import type { AppConfig } from "../src/config.js";
 import { createApp } from "../src/app.js";
+import { workspaceServiceDefaults } from "./workspace-service.stub.js";
 import { createWorkflowService } from "../src/modules/workflows/service.js";
 
 const config = {
@@ -121,6 +122,7 @@ function createTestApp() {
       async logout() {},
     },
     workspaces: {
+      ...workspaceServiceDefaults,
       async list() {
         return [];
       },
@@ -132,6 +134,9 @@ function createTestApp() {
       },
       async verifyOwner(_userId: string, requestedWorkspaceId: string) {
         return requestedWorkspaceId === workspaceId;
+      },
+      async roleFor(_userId: string, requestedWorkspaceId: string) {
+        return requestedWorkspaceId === workspaceId ? "admin" : null;
       },
     },
     workflows: workflowService,

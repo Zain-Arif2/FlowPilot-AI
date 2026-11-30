@@ -9,7 +9,10 @@ import {
   UuidSchema,
 } from "@flowpilot/shared";
 import { HttpError } from "../../errors/api-error.js";
-import { createWorkspaceAuthorization } from "../../middleware/workspace.js";
+import {
+  createWorkspaceAuthorization,
+  requireWorkspaceRole,
+} from "../../middleware/workspace.js";
 import type {
   ExecutionService,
   WorkspaceService,
@@ -24,7 +27,7 @@ export function createExecutionRouter(
   const router = Router();
   router.use(authenticate);
   const authorizeWorkspace = createWorkspaceAuthorization(({ userId, workspaceId }) =>
-    workspaces.verifyOwner(userId, workspaceId),
+    workspaces.roleFor(userId, workspaceId),
   );
   router.get("/:workspaceId/executions", authorizeWorkspace, async (request, response) => {
     const user = request.authUser;
@@ -55,6 +58,7 @@ export function createExecutionRouter(
   router.post(
     "/:workspaceId/executions/:executionId/retry",
     authorizeWorkspace,
+    requireWorkspaceRole("admin", "member"),
     async (request, response) => {
       const user = request.authUser;
       const { workspaceId, executionId } = request.params;
@@ -77,6 +81,7 @@ export function createExecutionRouter(
   router.post(
     "/:workspaceId/workflows/:workflowId/executions",
     authorizeWorkspace,
+    requireWorkspaceRole("admin", "member"),
     async (request, response) => {
       const user = request.authUser;
       const { workspaceId, workflowId } = request.params;

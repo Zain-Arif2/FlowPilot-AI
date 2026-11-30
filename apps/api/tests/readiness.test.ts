@@ -2,6 +2,7 @@ import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { readConfig } from "../src/config.js";
+import { workspaceServiceDefaults } from "./workspace-service.stub.js";
 import type {
   AuthService,
   WorkspaceService,
@@ -39,6 +40,7 @@ const auth: AuthService = {
 };
 
 const workspaces: WorkspaceService = {
+  ...workspaceServiceDefaults,
   async list() {
     return [];
   },
@@ -50,6 +52,9 @@ const workspaces: WorkspaceService = {
   },
   async verifyOwner() {
     return false;
+  },
+  async roleFor() {
+    return null;
   },
 };
 

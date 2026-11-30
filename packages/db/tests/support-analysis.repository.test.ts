@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import { SupportAnalysisCreateRequestSchema } from "@flowpilot/shared";
-import { withVerifiedWorkspaceOwner } from "../src/tenant-transaction.js";
+import { withVerifiedWorkspaceMember } from "../src/tenant-transaction.js";
 import {
   createSupportAnalysisRepository,
   SupportAnalysisSourceError,
@@ -73,7 +73,7 @@ describe("support analysis source isolation", () => {
     ]);
 
     await expect(
-      withVerifiedWorkspaceOwner({ userId, workspaceId }, () =>
+      withVerifiedWorkspaceMember({ userId, workspaceId }, () =>
         repository.createQueued(
           { userId, workspaceId },
           { ...request, complaintDocumentIds: [otherComplaintId] },
@@ -101,7 +101,7 @@ describe("support analysis source isolation", () => {
     ]);
 
     await expect(
-      withVerifiedWorkspaceOwner({ userId, workspaceId }, () =>
+      withVerifiedWorkspaceMember({ userId, workspaceId }, () =>
         repository.createQueued({ userId, workspaceId }, request),
       ),
     ).rejects.toBeInstanceOf(SupportAnalysisSourceError);

@@ -39,12 +39,18 @@ export function createDocumentRepository(client: PrismaClient) {
         readonly format: string;
       },
     ) {
-      return withTenantTransaction(client, context, (transaction) =>
-        transaction.document.create({
+      return withTenantTransaction(client, context, async (transaction) => {
+        const workspace = await transaction.workspace.findUnique({
+          where: { id: context.workspaceId },
+          select: { ownerId: true },
+        });
+        if (!workspace) throw new Error("Authorized workspace could not be loaded.");
+        return transaction.document.create({
           data: {
             id: documentId,
             workspaceId: context.workspaceId,
-            uploadedById: context.userId,
+            uploadedById: workspace.ownerId,
+            uploadedByUserId: context.userId,
             originalName: input.filename,
             mediaType: toDatabaseMediaType(input.mediaType),
             byteSize: input.byteSize,
@@ -54,8 +60,8 @@ export function createDocumentRepository(client: PrismaClient) {
             sourceFormat: source.format,
             checksum: null,
           },
-        }),
-      );
+        });
+      });
     },
 
     list(context: TenantContext) {

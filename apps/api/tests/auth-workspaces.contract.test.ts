@@ -2,6 +2,7 @@ import request from "supertest";
 import { describe, expect, it } from "vitest";
 import type { AppConfig } from "../src/config.js";
 import { createApp } from "../src/app.js";
+import { workspaceServiceDefaults } from "./workspace-service.stub.js";
 import { InvalidCredentialsError } from "../src/modules/auth/service.js";
 
 const config = {
@@ -110,6 +111,7 @@ function createTestApp() {
       },
     },
     workspaces: {
+      ...workspaceServiceDefaults,
       async list(userId: string) {
         return workspaces.filter((workspace) => workspace.ownerId === userId);
       },
@@ -136,6 +138,13 @@ function createTestApp() {
         return workspaces.some(
           (workspace) => workspace.id === workspaceId && workspace.ownerId === userId,
         );
+      },
+      async roleFor(userId: string, workspaceId: string) {
+        return workspaces.some(
+          (workspace) => workspace.id === workspaceId && workspace.ownerId === userId,
+        )
+          ? "admin"
+          : null;
       },
     },
     documents: {

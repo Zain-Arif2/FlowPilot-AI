@@ -25,12 +25,21 @@
 - Human approval is required for customer reply drafts; replies are never sent by an agent.
 - Existing production privacy settings are not to be weakened. Free-model compatibility with those settings is unverified until tested.
 
+### Session 2026-11-30
+
+- Phases A–D are implemented in code on their phase branches; Phase D is being
+  validated on `feat/phase-d`. Phase B–D additive migrations remain unapplied,
+  so database-backed RLS is not yet verified.
+- Workspace authorization now uses active Admin/Member/Reviewer membership.
+  The original owner-only wording below is retained as historical context, not
+  as the current Phase D policy.
+
 ## Existing Workflow Stories Retained Under Advanced
 
 These are the original user stories from the existing workflow-automation scope.
 Their IDs and acceptance scenarios are retained as regression requirements for
-features that remain available under Advanced. Creator-only authorization is
-the current baseline; its product-target restriction is superseded by Phase D.
+features that remain available under Advanced. The original creator-only
+authorization target is superseded by Phase D membership roles.
 
 ### User Story 1 - Process a document with a workflow (Priority: P1)
 
@@ -63,9 +72,9 @@ A user creates an account, creates a workspace, and returns to that workspace
 to manage its workflows and documents. Workspace data is visible only to
 authorized users of that workspace.
 
-**Status**: Account/workspace management is retained. The creator-only product
-restriction is superseded by Phase D; owner-only access remains the current
-baseline until that phase is implemented.
+**Status**: Account/workspace management is retained. Active workspace
+membership and roles supersede the original creator-only product restriction;
+the additive database migration remains unapplied.
 
 **Why this priority**: Authentication and workspace boundaries are prerequisites
 for protecting user data and using the platform safely.
@@ -78,7 +87,7 @@ document or its workflow.
 1. **Given** a visitor without an account, **When** they register and create a workspace, **Then** they can access that workspace as its owner.
 2. **Given** a signed-in user with multiple workspaces, **When** they select a workspace, **Then** only that workspace's workflows, documents, and execution history are shown.
 3. **Given** a user who is not authorized for a workspace, **When** they attempt to access its content, **Then** access is denied and no workspace data is revealed.
-4. **Given** a workspace owner, **When** they change the workspace name, **Then** the new name is shown to its authorized users without changing its access boundary.
+4. **Given** a workspace Admin, **When** they change the workspace name, **Then** the new name is shown to its authorized users without changing its access boundary.
 5. **Given** a user removes an uploaded document, **When** removal completes, **Then** the source and generated report content are no longer available, and only non-content run status and error metadata remain.
 
 ### User Story 3 - Visually edit and branch a workflow (Priority: P2)
@@ -108,9 +117,8 @@ step-level outcomes, and can act on pending approvals. When a run fails, the
 user can understand the cause and retry only when doing so will not repeat an
 unsafe action.
 
-**Status**: Retained under Advanced. Phase D's team-role policy extends who may
-review customer reply drafts; existing workflow approval behavior remains
-available.
+**Status**: Retained under Advanced. Reviewer/Admin roles may retrieve details
+and decide sensitive approvals; workspace members may read summary status.
 
 **Why this priority**: Execution visibility and safe recovery make automated
 work trustworthy and manageable.
@@ -123,8 +131,8 @@ and safe retry behavior.
 1. **Given** a completed, failed, or in-progress run, **When** the user opens its history entry, **Then** they see its status, ordered steps, and relevant outcomes or error details.
 2. **Given** a pending sensitive action, **When** an authorized user approves or rejects it, **Then** execution continues or stops accordingly and the decision is recorded.
 3. **Given** a failed step, **When** the user requests a retry, **Then** the system retries only if the step is safe to repeat and explains when retry is unavailable.
-4. **Given** a pending report replacement, **When** the workspace owner retrieves its approval details, **Then** the details identify the action, target report, workspace, expected report revision, and proposed report content; users who do not own the workspace cannot retrieve those details or decide the approval.
-5. **Given** a report replacement approval, **When** the owner approves after the target report revision has changed, **Then** the request conflicts, the approval is cancelled, and the existing report remains unchanged.
+4. **Given** a pending report replacement, **When** a Reviewer or Admin retrieves its approval details, **Then** the details identify the action, target report, workspace, expected report revision, and proposed report content; Members cannot retrieve the proposed content or decide the approval.
+5. **Given** a report replacement approval, **When** a Reviewer or Admin approves after the target report revision has changed, **Then** the request conflicts, the approval is cancelled, and the existing report remains unchanged.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -222,7 +230,7 @@ Workspace administrators invite teammates using copyable, single-use, expiring l
 #### Existing workflow requirements (original IDs; retained under Advanced)
 
 - **FR-001 (Retained; extended by FR-101)**: The system MUST allow users to register, sign in, create a workspace, and rename a workspace they own.
-- **FR-002 (Superseded by FR-113 in Phase D; current baseline remains owner-only until then)**: The system MUST enforce creator-only workspace access in the MVP for every document, workflow, approval, and execution-history view or action. Users MUST NOT access another workspace's data.
+- **FR-002 (Superseded by FR-113 in Phase D; retained as historical requirement)**: The original MVP required creator-only workspace access for documents, workflows, approvals, and execution history. The current Phase D policy instead permits authorized active workspace members according to role while denying access to other workspaces.
 - **FR-003 (Retained; upload cap clarified by FR-118)**: The system MUST accept PDF, DOCX, and TXT uploads and MUST report unsupported, unreadable, or over-limit files before workflow execution.
 - **FR-004 (Retained under Advanced)**: The system MUST accept a natural-language task description and produce a structured, reviewable workflow proposal that includes its steps and any conditions.
 - **FR-005 (Retained under Advanced)**: The system MUST require user confirmation of a proposed or edited workflow before its first execution.
@@ -231,7 +239,7 @@ Workspace administrators invite teammates using copyable, single-use, expiring l
 - **FR-008 (Retained under Advanced)**: The system MUST execute confirmed workflows as ordered multi-step tasks and MUST evaluate conditions to select the corresponding next step.
 - **FR-009 (Retained under Advanced)**: The system MUST validate user inputs and generated or edited workflow configurations before saving or execution. Invalid or unsupported configurations MUST be blocked with actionable feedback.
 - **FR-010 (Retained under Advanced)**: AI-generated workflows MUST use only predefined, product-approved actions. The system MUST NOT execute arbitrary instructions or grant new capabilities based on AI output.
-- **FR-011 (Existing workflow approval retained under Advanced; owner-only detail/decision behavior is the current baseline)**: The system MUST pause sensitive actions for explicit approval from an authorized user before execution. In the MVP, replacing an existing workspace report MUST require approval. Approval details MUST identify the action type, target report ID, workspace ID, and expected report revision, and MUST provide the pending proposed report content only through an owner-authorized detail retrieval. Only the workspace owner MUST be able to retrieve approval details or approve/reject the action. Approval MUST verify that the target report still has the expected revision before replacing it. The decision MUST be recorded.
+- **FR-011 (Existing workflow approval retained under Advanced)**: The system MUST pause sensitive actions for explicit approval from an authorized user before execution. In the MVP, replacing an existing workspace report MUST require approval. Approval details MUST identify the action type, target report ID, workspace ID, and expected report revision, and MUST provide pending proposed report content only to a Reviewer or Admin. Only a Reviewer or Admin may retrieve approval details or approve/reject the action. Approval MUST verify that the target report still has the expected revision before replacing it. The decision MUST be recorded.
 - **FR-012 (Retained under Advanced)**: The system MUST provide workspace-scoped execution history with run status and ordered step outcomes. Failed steps MUST include a useful error explanation that does not expose secrets or another workspace's data.
 - **FR-013 (Retained under Advanced)**: The system MUST support retrying eligible failed steps and MUST prevent unsafe repetition of non-repeatable actions.
 - **FR-014 (Retained)**: The system MUST keep uploaded documents, generated reports, workflow definitions, and execution history isolated to their workspace. When a user removes an uploaded document, the system MUST remove its source and generated report content and retain only non-content run status and error metadata.
@@ -297,12 +305,12 @@ Workspace administrators invite teammates using copyable, single-use, expiring l
 
 ## Assumptions
 
-- Product delivery follows phases A through D in order; Phase C/D are documented but are not implemented in the agent-foundation step.
+- Product delivery follows phases A through D in order. Each phase is implemented on a separate branch; the Phase B–D database migrations remain unapplied pending explicit SQL review and approval.
 - Supported uploads remain PDF, DOCX, and TXT. The per-file request-body limit is 4,000,000 bytes, constrained by Vercel ingress. All API, worker, shared-schema, UI, and OpenAPI limits must agree with this cap. PDF page and extracted-text limits remain bounded and visible.
 - Free OpenRouter models and the existing production privacy policy are required. No free model is assumed to work with `data_collection=deny`, ZDR routing, and strict structured output until verified.
 - The default AI budget is shared per configured provider key: 20 calls per minute and 50 per UTC day. Each execution is separately capped; exact depth/task/retry/call values are documented in the plan.
 - Support analysis is English-first. The user provides complaint and FAQ material; no email service, external reply sending, open-web research, or customer-system connector is included.
-- Phase D maps the existing workspace owner to Admin. No Member, Reviewer, membership, or invitation implementation is present in the inspected baseline.
+- Phase D maps the existing workspace owner to Admin. Membership, invitation, and role enforcement are implemented in code; database-backed RLS and hosted integration remain unverified until the additive migration is applied to an approved non-production database.
 - Existing workflow editing, execution history, reports, approvals, authentication, and workspace selection remain available under Advanced.
 - Tests use mocked AI and isolated non-production data services. A passing mock suite does not establish live OpenRouter compatibility or production privacy behavior.
 - Logs and queue payloads remain content-free; source documents are untrusted; generated report/draft content remains workspace-scoped and subject to existing deletion/privacy policies.

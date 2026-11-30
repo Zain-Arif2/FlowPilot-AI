@@ -9,7 +9,10 @@ import {
   UuidSchema,
 } from "@flowpilot/shared";
 import { HttpError } from "../../errors/api-error.js";
-import { createWorkspaceAuthorization } from "../../middleware/workspace.js";
+import {
+  createWorkspaceAuthorization,
+  requireWorkspaceRole,
+} from "../../middleware/workspace.js";
 import type {
   WorkflowService,
   WorkspaceService,
@@ -40,12 +43,13 @@ export function createWorkflowRouter(
   const router = Router();
   router.use(authenticate);
   const authorizeWorkspace = createWorkspaceAuthorization(({ userId, workspaceId }) =>
-    workspaces.verifyOwner(userId, workspaceId),
+    workspaces.roleFor(userId, workspaceId),
   );
 
   router.post(
     "/:workspaceId/workflow-proposals",
     authorizeWorkspace,
+    requireWorkspaceRole("admin"),
     async (request, response) => {
       const user = request.authUser;
       const workspaceId = request.params.workspaceId;
@@ -68,7 +72,11 @@ export function createWorkflowRouter(
     response.status(200).json(WorkflowListSchema.parse(workflows));
   });
 
-  router.post("/:workspaceId/workflows", authorizeWorkspace, async (request, response) => {
+  router.post(
+    "/:workspaceId/workflows",
+    authorizeWorkspace,
+    requireWorkspaceRole("admin"),
+    async (request, response) => {
     const user = request.authUser;
     const workspaceId = request.params.workspaceId;
     if (!user || typeof workspaceId !== "string") {
@@ -77,11 +85,13 @@ export function createWorkflowRouter(
     const input = parseInput(SaveWorkflowRequestSchema, request.body);
     const workflow = await service.create(user.id, workspaceId, input);
     response.status(201).json(WorkflowSchema.parse(workflow));
-  });
+    },
+  );
 
   router.get(
     "/:workspaceId/workflows/:workflowId",
     authorizeWorkspace,
+    requireWorkspaceRole("admin"),
     async (request, response) => {
       const user = request.authUser;
       const workspaceId = request.params.workspaceId;
@@ -98,6 +108,7 @@ export function createWorkflowRouter(
   router.put(
     "/:workspaceId/workflows/:workflowId",
     authorizeWorkspace,
+    requireWorkspaceRole("admin"),
     async (request, response) => {
       const user = request.authUser;
       const workspaceId = request.params.workspaceId;

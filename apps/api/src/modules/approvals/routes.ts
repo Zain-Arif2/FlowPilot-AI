@@ -8,7 +8,10 @@ import {
   UuidSchema,
 } from "@flowpilot/shared";
 import { HttpError } from "../../errors/api-error.js";
-import { createWorkspaceAuthorization } from "../../middleware/workspace.js";
+import {
+  createWorkspaceAuthorization,
+  requireWorkspaceRole,
+} from "../../middleware/workspace.js";
 import type { ApprovalService, WorkspaceService } from "../../services/contracts.js";
 import { parseInput } from "../../validation.js";
 
@@ -20,7 +23,7 @@ export function createApprovalRouter(
   const router = Router();
   router.use(authenticate);
   const authorizeWorkspace = createWorkspaceAuthorization(({ userId, workspaceId }) =>
-    workspaces.verifyOwner(userId, workspaceId),
+    workspaces.roleFor(userId, workspaceId),
   );
 
   router.get(
@@ -48,6 +51,7 @@ export function createApprovalRouter(
   router.get(
     "/:workspaceId/approvals/:approvalId",
     authorizeWorkspace,
+    requireWorkspaceRole("admin", "reviewer"),
     async (request, response) => {
       const user = request.authUser;
       const { workspaceId, approvalId } = request.params;
@@ -66,6 +70,7 @@ export function createApprovalRouter(
   router.post(
     "/:workspaceId/approvals/:approvalId/decision",
     authorizeWorkspace,
+    requireWorkspaceRole("admin", "reviewer"),
     async (request, response) => {
       const user = request.authUser;
       const { workspaceId, approvalId } = request.params;

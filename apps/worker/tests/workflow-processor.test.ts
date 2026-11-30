@@ -137,8 +137,8 @@ function createHarness(definition: WorkflowDefinition) {
     },
     reports: { create: reportCreate },
     workspaces: {
-      async isOwner() {
-        return true;
+      async roleFor() {
+        return "admin";
       },
     },
     storage: {

@@ -6,7 +6,10 @@ import {
   UuidSchema,
 } from "@flowpilot/shared";
 import { HttpError } from "../../errors/api-error.js";
-import { createWorkspaceAuthorization } from "../../middleware/workspace.js";
+import {
+  createWorkspaceAuthorization,
+  requireWorkspaceRole,
+} from "../../middleware/workspace.js";
 import type {
   AgentExecutionService,
   WorkspaceService,
@@ -21,12 +24,13 @@ export function createAgentExecutionRouter(
   const router = Router();
   router.use(authenticate);
   const authorizeWorkspace = createWorkspaceAuthorization(({ userId, workspaceId }) =>
-    workspaces.verifyOwner(userId, workspaceId),
+    workspaces.roleFor(userId, workspaceId),
   );
 
   router.post(
     "/:workspaceId/agent-executions",
     authorizeWorkspace,
+    requireWorkspaceRole("admin", "member"),
     async (request, response) => {
       const user = request.authUser;
       const workspaceId = request.params.workspaceId;

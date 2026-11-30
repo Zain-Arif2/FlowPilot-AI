@@ -104,6 +104,12 @@ enum ReplyDecisionValue {
   rejected
 }
 
+enum WorkspaceMemberRole {
+  admin
+  member
+  reviewer
+}
+
 model User {
   id                     String           @id @default(uuid()) @db.Uuid
   email                  String           @unique
@@ -114,7 +120,12 @@ model User {
   updatedAt              DateTime         @updatedAt @db.Timestamptz(6)
   refreshTokens          RefreshToken[]
   workspaces             Workspace[]
+  workspaceMemberships   WorkspaceMember[]
+  createdWorkspaceInvites WorkspaceInvite[] @relation("WorkspaceInviteCreator")
   uploadedFiles          Document[]
+  uploadedDocumentsByActor Document[]     @relation("DocumentUploaderActor")
+  startedExecutions      Execution[]       @relation("ExecutionStarter")
+  approvalDecisionsByActor Approval[]      @relation("ApprovalActorDecider")
   createdAgentExecutions AgentExecution[] @relation("AgentExecutionCreator")
   createdSupportAnalyses SupportAnalysis[] @relation("SupportAnalysisCreator")
   replyDecisions         ReplyDecision[]   @relation("ReplyDecisionActor")
@@ -142,6 +153,8 @@ model Workspace {
   createdAt          DateTime            @default(now()) @db.Timestamptz(6)
   updatedAt          DateTime            @updatedAt @db.Timestamptz(6)
   owner              User                @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  members            WorkspaceMember[]
+  invites            WorkspaceInvite[]
   documents          Document[]
   ownedUploads       Document[]          @relation("DocumentUploaderOwner")
   workflows          Workflow[]
@@ -167,10 +180,46 @@ model Workspace {
   @@index([ownerId, createdAt])
 }
 
+model WorkspaceMember {
+  id          String              @id @default(uuid()) @db.Uuid
+  workspaceId String              @db.Uuid
+  userId      String              @db.Uuid
+  role        WorkspaceMemberRole
+  createdAt   DateTime            @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime            @updatedAt @db.Timestamptz(6)
+  workspace   Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@unique([workspaceId, id])
+  @@index([userId, createdAt])
+  @@index([workspaceId, role])
+}
+
+model WorkspaceInvite {
+  id          String              @id @default(uuid()) @db.Uuid
+  workspaceId String              @db.Uuid
+  email       String              @db.VarChar(254)
+  role        WorkspaceMemberRole
+  tokenHash   String              @unique @db.VarChar(64)
+  expiresAt   DateTime            @db.Timestamptz(6)
+  revokedAt   DateTime?           @db.Timestamptz(6)
+  usedAt      DateTime?           @db.Timestamptz(6)
+  createdById String              @db.Uuid
+  createdAt   DateTime            @default(now()) @db.Timestamptz(6)
+  workspace   Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy   User                @relation("WorkspaceInviteCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([workspaceId, id])
+  @@index([workspaceId, createdAt])
+  @@index([workspaceId, expiresAt])
+}
+
 model Document {
   id                 String              @id @default(uuid()) @db.Uuid
   workspaceId        String              @db.Uuid
   uploadedById       String              @db.Uuid
+  uploadedByUserId   String              @db.Uuid
   originalName       String
   mediaType          DocumentMediaType
   byteSize           Int
@@ -195,6 +244,7 @@ model Document {
   workspace          Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   uploaderWorkspace  Workspace           @relation("DocumentUploaderOwner", fields: [workspaceId, uploadedById], references: [id, ownerId], onDelete: Cascade)
   uploadedBy         User                @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+  uploadedByActor    User                @relation("DocumentUploaderActor", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
   executions         Execution[]         @relation("ExecutionDocument")
   reports            Report[]            @relation("ReportSourceDocument")
   pendingReports     PendingReport[]     @relation("PendingReportSourceDocument")
@@ -232,6 +282,7 @@ model Execution {
   workflowRevision Int
   workflowSnapshot Json                @db.JsonB
   idempotencyKey   String
+  startedById      String              @db.Uuid
   status           ExecutionStatus     @default(queued)
   startedAt        DateTime?           @db.Timestamptz(6)
   finishedAt       DateTime?           @db.Timestamptz(6)
@@ -242,6 +293,7 @@ model Execution {
   workflow         Workflow            @relation(fields: [workspaceId, workflowId], references: [workspaceId, id], onDelete: Restrict)
   document         Document?           @relation("ExecutionDocument", fields: [workspaceId, documentId], references: [workspaceId, id], onDelete: Restrict)
   creatorWorkspace Workspace           @relation("ExecutionCreatorOwner", fields: [workspaceId, createdById], references: [id, ownerId], onDelete: Cascade)
+  startedBy        User                @relation("ExecutionStarter", fields: [startedById], references: [id], onDelete: Restrict)
   steps            ExecutionStep[]
   artifacts        ExecutionArtifact[]
   events           ExecutionEvent[]
@@ -369,11 +421,13 @@ model Approval {
   requestedAt            DateTime           @default(now()) @db.Timestamptz(6)
   decidedAt              DateTime?          @db.Timestamptz(6)
   decidedById            String?            @db.Uuid
+  decidedByUserId        String?            @db.Uuid
   workspace              Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   execution              Execution          @relation(fields: [workspaceId, executionId], references: [workspaceId, id], onDelete: Cascade)
   executionStep          ExecutionStep      @relation(fields: [workspaceId, executionStepId], references: [workspaceId, id], onDelete: Cascade)
   targetReport           Report             @relation("ApprovalTargetReport", fields: [workspaceId, targetReportId], references: [workspaceId, id], onDelete: Restrict)
   decidedByWorkspace     Workspace?         @relation("ApprovalWorkspaceDecider", fields: [workspaceId, decidedById], references: [id, ownerId], onDelete: Restrict)
+  decidedByActor         User?               @relation("ApprovalActorDecider", fields: [decidedByUserId], references: [id], onDelete: Restrict)
   pendingReport          PendingReport?
 
   @@unique([workspaceId, id])

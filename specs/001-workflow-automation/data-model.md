@@ -5,8 +5,9 @@
 - Use UUID primary keys and UTC timestamps.
 - Every workspace-owned row carries `workspaceId`. All reads and writes pass
   through a workspace-scoped repository and a transaction-local RLS context.
-  Until Phase D, authorization is owner-only; Phase D adds membership-aware
-  server checks and RLS without removing the tenant boundary.
+  Active membership and role authorization are checked server-side; RLS retains
+  the workspace tenant boundary. The membership migration is additive and has
+  not been applied, so database-backed RLS behavior is not yet verified.
 - Store file bytes, extracted text, and typed intermediate artifacts as private
   Cloudinary assets; store verified metadata and scoped Cloudinary public IDs in
   PostgreSQL. The API and worker access assets through the existing authenticated
@@ -47,9 +48,13 @@
 | Field | Type | Constraints / purpose |
 |---|---|---|
 | `id` | UUID | Primary key |
-| `ownerId` | UUID | Foreign key to `User`; only member in MVP |
-| `name` | text | Required; owner may rename |
+| `ownerId` | UUID | Legacy ownership and relation key; maps to an Admin membership |
+| `name` | text | Required; Admin may rename |
 | `createdAt`, `updatedAt` | timestamptz | Audit timestamps |
+
+`WorkspaceMember` is the authorization source after Phase D. An Admin owner
+may transfer the legacy `ownerId` to another Admin before demotion or removal
+because existing composite foreign keys still refer to that owner field.
 
 ### Document
 
@@ -57,7 +62,8 @@
 |---|---|---|
 | `id` | UUID | Primary key |
 | `workspaceId` | UUID | Required tenant key |
-| `uploadedById` | UUID | User who uploaded the file; must be an active workspace member in Phase D |
+| `uploadedById` | UUID | Legacy owner-bound relation retained for additive migration compatibility |
+| `uploadedByUserId` | UUID | Authenticated member who actually uploaded the file |
 | `originalName` | text | Display metadata only; never used as object key |
 | `mediaType` | enum | `pdf`, `docx`, or `txt`, verified from file content |
 | `byteSize` | integer | 1 through 4,000,000 bytes; Vercel request-body limit |
@@ -92,7 +98,8 @@
 | `id` | UUID | Primary key |
 | `workspaceId` | UUID | Required tenant key |
 | `workflowId` | UUID | Workspace-scoped foreign key |
-| `createdById` | UUID | User who started the run; must be an active workspace member in Phase D |
+| `createdById` | UUID | Legacy owner-bound relation retained for additive migration compatibility |
+| `startedById` | UUID | Authenticated member who actually started the run |
 | `documentId` | UUID? | Set null when source document is removed |
 | `workflowRevision` | integer | Revision used for this run |
 | `workflowSnapshot` | JSONB | Immutable validated graph; contains no document content |
@@ -163,10 +170,12 @@ arbitrary provider responses.
 `Approval` records `id`, `workspaceId`, `executionId`, `executionStepId`,
 `actionType` (`replace_report`), `targetReportId`, `expectedReportRevision`,
 `status` (`pending`, `approved`, `rejected`, `cancelled`), `requestedAt`,
-`decidedAt?`, and `decidedById?`. Enforce one approval per sensitive step.
+`decidedAt?`, `decidedById?`, and `decidedByUserId?`. `decidedById` is the
+legacy owner-bound relation; `decidedByUserId` records the actual actor.
+Enforce one approval per sensitive step.
 `workspaceId`, `actionType`, `targetReportId`, and `expectedReportRevision`
-form the immutable scope of the approval. Only the workspace owner may retrieve
-approval details or decide it.
+form the immutable scope of the approval. Reviewer and Admin roles may retrieve
+details or decide it; Member roles cannot read pending proposed report content.
 
 `PendingReport` holds proposed replacement content separately from the current
 `Report`: `id`, `workspaceId`, `approvalId`, `reportId`, `sourceDocumentId`,
@@ -188,12 +197,12 @@ them published; duplicate delivery is safe.
 
 ## Additive Entities for Phases B–D
 
-Agent execution/task and Phase C support-analysis entities are represented in
-the Prisma schema and application code. Their additive migrations have not
-been applied; database-backed RLS behavior remains unverified. Phase D
-membership/invitation entities remain planned. Agent definitions are code-owned;
-each migration is additive, and its complete SQL must be shown and explicitly
-approved before application to the shared database.
+Agent execution/task, Phase C support-analysis, and Phase D
+membership/invitation entities are represented in the Prisma schema and
+application code. Their additive migrations have not been applied;
+database-backed RLS behavior remains unverified. Agent definitions are
+code-owned; each migration is additive, and its complete SQL must be shown and
+explicitly approved before application to the shared database.
 
 ### AgentDefinition (code registry)
 
@@ -245,9 +254,9 @@ is reserved for Reporting so incomplete or failed work is summarized.
 
 `WorkspaceMember` contains `workspaceId`, `userId`, role (`admin`, `member`,
 `reviewer`), and timestamps, unique on `(workspaceId, userId)`. The existing
-`Workspace.ownerId` is retained and maps to Admin. Migration backfills the
-owner as an Admin; server authorization uses active membership, and RLS
-policies deny requests without it.
+`Workspace.ownerId` is retained and maps to Admin. The unapplied migration
+backfills the owner as an Admin; server authorization uses active membership,
+and RLS policies deny requests without it.
 
 `WorkspaceInvite` contains `id`, `workspaceId`, normalized `email`, requested
 role, unique `tokenHash`, `expiresAt`, optional `revokedAt`/`usedAt`,
@@ -282,13 +291,13 @@ Reviewer or Admin to decide them; all content remains workspace-scoped.
 - `User 1—N Session` and `User 1—N Workspace`.
 - `Workspace 1—N Document, Workflow, Execution, Report, Approval, and
   ExecutionEvent`.
-- Implemented: `Workspace 1—N AgentExecution, SupportAnalysis, SupportReport,
-  ReplyDraft, and ReplyDecision`; Phase D planned: `Workspace 1—N
-  WorkspaceMember, WorkspaceInvite`.
+- Implemented in code: `Workspace 1—N AgentExecution, SupportAnalysis,
+  SupportReport, ReplyDraft, ReplyDecision, WorkspaceMember, and WorkspaceInvite`.
+  The Phase D migration remains unapplied.
 - Implemented: `AgentExecution 1—N AgentTask`; `AgentTaskDependency` links
   tasks only within the same execution/workspace; `SupportAnalysis 1—N
   AnalysisSource, SupportReport, and ReplyDraft`; each reply revision may have
-  one immutable `ReplyDecision`. Phase D adds membership and invitations.
+  one immutable `ReplyDecision`.
 - `Workflow 1—N Execution`; each execution keeps an immutable graph snapshot.
 - `Execution 1—N ExecutionStep 1—N StepAttempt`.
 - `ExecutionStep 1—0..1 ExecutionArtifact`; an artifact is scoped to the same
@@ -300,9 +309,9 @@ Reviewer or Admin to decide them; all content remains workspace-scoped.
   for workspace-owned relations. A relation with a mismatched workspace must
   fail at the database boundary.
 - Apply RLS to every workspace-owned table. Workspace policies use
-  transaction-local `app.workspace_id`; current owner policies additionally
-  check `app.user_id` against `ownerId`. Phase D replaces the owner predicate
-  with an active membership predicate while retaining default-deny behavior.
+  transaction-local `app.workspace_id` and the current `app.user_id`'s active
+  membership predicate. The migration is additive and has not been applied;
+  database-backed behavior remains unverified.
 
 ## Validation and Indexes
 
@@ -348,7 +357,8 @@ Reviewer or Admin to decide them; all content remains workspace-scoped.
   remains available to downstream steps until the execution reaches a terminal
   state.
 - **Approval**: `pending → approved | rejected | cancelled`. Detail retrieval
-  and decisions are owner-only; decisions are one-time and recorded. Approval
+  and decisions require Reviewer or Admin membership; decisions are one-time
+  and recorded. Approval
   locks or otherwise atomically guards the target report and verifies
   `Report.revision` equals `Approval.expectedReportRevision` and
   `PendingReport.expectedReportRevision` before replacing content and incrementing

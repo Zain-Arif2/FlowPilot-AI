@@ -28,13 +28,18 @@ export class ExecutionApprovalError extends Error {
 }
 
 export function createExecutionRepository(client: PrismaClient) {
+  const scopedIdempotencyKey = (context: TenantContext, key: string) =>
+    `${context.userId}:${key}`;
   const findIdempotent = (context: TenantContext, idempotencyKey: string) =>
     withTenantTransaction(client, context, (transaction) =>
       transaction.execution.findFirst({
         where: {
           workspaceId: context.workspaceId,
-          createdById: context.userId,
-          idempotencyKey,
+          startedById: context.userId,
+          OR: [
+            { idempotencyKey: scopedIdempotencyKey(context, idempotencyKey) },
+            { idempotencyKey },
+          ],
         },
         include: { steps: { orderBy: { createdAt: "asc" } } },
       }),
@@ -52,11 +57,18 @@ export function createExecutionRepository(client: PrismaClient) {
     ) {
       try {
         return await withTenantTransaction(client, context, async (transaction) => {
+          const persistedIdempotencyKey = scopedIdempotencyKey(
+            context,
+            input.idempotencyKey,
+          );
           const existing = await transaction.execution.findFirst({
             where: {
               workspaceId: context.workspaceId,
-              createdById: context.userId,
-              idempotencyKey: input.idempotencyKey,
+              startedById: context.userId,
+              OR: [
+                { idempotencyKey: persistedIdempotencyKey },
+                { idempotencyKey: input.idempotencyKey },
+              ],
             },
             include: { steps: { orderBy: { createdAt: "asc" } } },
           });
@@ -79,6 +91,11 @@ export function createExecutionRepository(client: PrismaClient) {
             },
           });
           if (!workflow) throw new ExecutionConflictError("WORKFLOW_NOT_FOUND");
+          const workspace = await transaction.workspace.findUnique({
+            where: { id: context.workspaceId },
+            select: { ownerId: true },
+          });
+          if (!workspace) throw new ExecutionConflictError("WORKFLOW_NOT_FOUND");
           if (workflow.revision !== input.workflowRevision) {
             throw new ExecutionConflictError("WORKFLOW_REVISION_STALE");
           }
@@ -108,13 +125,14 @@ export function createExecutionRepository(client: PrismaClient) {
             data: {
               workspaceId: context.workspaceId,
               workflowId: workflow.id,
-              createdById: context.userId,
+              createdById: workspace.ownerId,
+              startedById: context.userId,
               documentId: input.documentId ?? null,
               workflowRevision: workflow.revision,
               workflowSnapshot: JSON.parse(
                 JSON.stringify(validatedDefinition.data),
               ) as Prisma.InputJsonValue,
-              idempotencyKey: input.idempotencyKey,
+              idempotencyKey: persistedIdempotencyKey,
               status: "queued",
             },
           });

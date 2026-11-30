@@ -2,6 +2,8 @@ import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 import type { AppConfig } from "../src/config.js";
 import { createApp } from "../src/app.js";
+import { workspaceServiceDefaults } from "./workspace-service.stub.js";
+import type { WorkspaceMemberRole } from "@flowpilot/shared";
 
 const config = {
   DATABASE_URL: "postgresql://app:pass@localhost:5432/flowpilot",
@@ -40,7 +42,7 @@ const complaintId = "00000000-0000-4000-8000-000000000031";
 const faqId = "00000000-0000-4000-8000-000000000032";
 const replyId = "00000000-0000-4000-8000-000000000041";
 
-function createTestApp() {
+function createTestApp(role: WorkspaceMemberRole = "admin") {
   const analysis = {
     id: analysisId,
     workspaceId,
@@ -117,6 +119,7 @@ function createTestApp() {
       async logout() {},
     },
     workspaces: {
+      ...workspaceServiceDefaults,
       async list() {
         return [];
       },
@@ -128,6 +131,11 @@ function createTestApp() {
       },
       async verifyOwner(userId: string, requestedWorkspaceId: string) {
         return userId === user.id && requestedWorkspaceId === workspaceId;
+      },
+      async roleFor(userId: string, requestedWorkspaceId: string) {
+        return userId === user.id && requestedWorkspaceId === workspaceId
+          ? role
+          : null;
       },
     },
     supportAnalyses: {
@@ -230,5 +238,75 @@ describe("support analysis API contracts", () => {
       decision: "approved",
       decidedById: user.id,
     });
+  });
+
+  it("allows Members to run analyses but prevents them from deciding drafts", async () => {
+    const { app, auth, analyses, replies } = createTestApp("member");
+    const created = await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/analyses`)
+      .set(auth)
+      .send({
+        goal: "Resolve the billing complaint using the FAQ.",
+        complaintDocumentIds: [complaintId],
+        faqDocumentId: faqId,
+      });
+    expect(created.status).toBe(202);
+    expect(analyses.create).toHaveBeenCalledOnce();
+
+    const edited = await request(app)
+      .patch(`/api/v1/workspaces/${workspaceId}/replies/${replyId}`)
+      .set(auth)
+      .send({ content: "Member-edited draft", expectedRevision: 1 });
+    expect(edited.status).toBe(200);
+    expect(replies.update).toHaveBeenCalledOnce();
+
+    const decision = await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/replies/${replyId}/decisions`)
+      .set(auth)
+      .send({ decision: "approved", expectedRevision: 1 });
+    expect(decision.status).toBe(403);
+    expect(replies.decide).not.toHaveBeenCalled();
+  });
+
+  it("allows Reviewers to decide drafts but not edit them", async () => {
+    const { app, auth, replies } = createTestApp("reviewer");
+    const edited = await request(app)
+      .patch(`/api/v1/workspaces/${workspaceId}/replies/${replyId}`)
+      .set(auth)
+      .send({ content: "Updated draft", expectedRevision: 1 });
+    expect(edited.status).toBe(403);
+    expect(replies.update).not.toHaveBeenCalled();
+
+    const approval = await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/replies/${replyId}/decisions`)
+      .set(auth)
+      .send({ decision: "approved", expectedRevision: 1 });
+    const rejection = await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/replies/${replyId}/decisions`)
+      .set(auth)
+      .send({ decision: "rejected", expectedRevision: 1 });
+    expect(approval.status).toBe(200);
+    expect(rejection.status).toBe(200);
+    expect(replies.decide).toHaveBeenCalledTimes(2);
+  });
+
+  it("allows Reviewers to read analyses but not create them", async () => {
+    const { app, auth, analyses } = createTestApp("reviewer");
+    const listed = await request(app)
+      .get(`/api/v1/workspaces/${workspaceId}/analyses`)
+      .set(auth);
+    expect(listed.status).toBe(200);
+    expect(listed.body).toHaveLength(1);
+
+    const created = await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/analyses`)
+      .set(auth)
+      .send({
+        goal: "Resolve the billing complaint using the FAQ.",
+        complaintDocumentIds: [complaintId],
+        faqDocumentId: faqId,
+      });
+    expect(created.status).toBe(403);
+    expect(analyses.create).not.toHaveBeenCalled();
   });
 });

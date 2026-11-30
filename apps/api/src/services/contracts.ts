@@ -24,6 +24,11 @@ import type {
   ReplyDraftDto,
   ReplyDraftEditRequest,
   ReplyDecisionRequest,
+  WorkspaceInvite,
+  WorkspaceInviteAcceptance,
+  WorkspaceMember,
+  WorkspaceMemberRole,
+  CreateWorkspaceInviteRequest,
 } from "@flowpilot/shared";
 
 export interface IssuedAuthTokens {
@@ -44,7 +49,28 @@ export interface WorkspaceService {
   list(userId: string): Promise<Workspace[]>;
   create(userId: string, name: string): Promise<Workspace>;
   rename(userId: string, workspaceId: string, name: string): Promise<Workspace | null>;
+  roleFor(userId: string, workspaceId: string): Promise<WorkspaceMemberRole | null>;
   verifyOwner(userId: string, workspaceId: string): Promise<boolean>;
+  listMembers(userId: string, workspaceId: string): Promise<WorkspaceMember[]>;
+  listInvites(userId: string, workspaceId: string): Promise<WorkspaceInvite[]>;
+  createInvite(
+    userId: string,
+    workspaceId: string,
+    input: CreateWorkspaceInviteRequest,
+  ): Promise<{ readonly id: string; readonly token: string; readonly expiresAt: string }>;
+  revokeInvite(userId: string, workspaceId: string, inviteId: string): Promise<boolean>;
+  updateMemberRole(
+    userId: string,
+    workspaceId: string,
+    memberId: string,
+    role: WorkspaceMemberRole,
+  ): Promise<WorkspaceMember | null>;
+  removeMember(
+    userId: string,
+    workspaceId: string,
+    memberId: string,
+  ): Promise<boolean>;
+  acceptInvite(userId: string, token: string): Promise<WorkspaceInviteAcceptance>;
 }
 
 export interface DocumentService {

@@ -3,8 +3,9 @@
 This guide covers the existing FlowPilot AI baseline and the ordered A–D
 roadmap. The repository contains the web app, API, worker, workflow builder,
 approvals, execution history, Phase A registration/focus fixes, the Phase B
-agent foundation, and the Phase C support dashboard. Phase D team roles remain
-planned work.
+agent foundation, Phase C support dashboard, and Phase D team roles/invitations.
+Phase B–D additive migrations are not applied, so hosted database/RLS behavior
+is not verified.
 
 ## Prerequisites
 
@@ -148,10 +149,15 @@ performing a separate, approved live-provider test:
    reviews plan/progress, edits a reply, sees its FAQ evidence, approves it,
    and reads the report. Verify no reply-send action exists and Advanced still
    contains workflow-builder/history/approval functions.
-4. **D**: With two isolated workspaces, verify all role allow/deny cases,
-   invite email binding/single-use/expiry/revocation, last-Admin protection,
-   immediate access removal, membership-aware RLS, workspace switching, and
-   reply-decision attribution.
+4. **D**: With two isolated workspaces, verify Admin/Member/Reviewer allow and
+   deny cases, including Admin-only team management and Reviewer/Admin-only
+   approval details/decisions. Create a copyable invite and verify its raw token
+   is in the URL fragment (not the query string), acceptance is email-bound and
+   single-use, and expiry/revocation are enforced. Verify last-Admin protection,
+   denial on the removed member's next request, workspace switching, and
+   reply-decision attribution. Database-backed RLS still requires an isolated
+   PostgreSQL run after migration review; do not apply migrations to shared
+   production databases without explicit approval.
 
 Do not run integration tests against production or shared Neon, Upstash, or
 Cloudinary resources. Do not apply a shared-database migration without explicit
@@ -163,8 +169,9 @@ The product code paths exist, but this walkthrough has not been run end to end.
 Run it only with isolated test credentials and non-production hosted services;
 do not use production data:
 
-1. Register a user, create two workspaces, and verify that each workspace is
-   visible only to its creator.
+1. Register users, create two workspaces, invite a Member and Reviewer, and
+   verify that only active members can see each workspace and that each role
+   receives only its allowed actions.
 2. Upload a valid PDF, DOCX, or TXT file within the 4,000,000-byte
    request-body limit and 100 pages. Confirm
    the upload transitions to `ready`; try an unsupported/corrupt file and
@@ -176,8 +183,9 @@ do not use production data:
    details, summary, dates, and action items are visible; repeat the same
    request and verify it does not create duplicate work.
 5. Run a workflow that replaces an existing report. Verify the old report
-   remains unchanged while approval is pending. Reject and confirm no replace;
-   then run again, approve as the owner, and confirm the new report is saved.
+   remains unchanged while approval is pending. Confirm a Member cannot view
+   proposed content; reject as a Reviewer and confirm no replace; then run
+   again, approve as a Reviewer or Admin, and confirm the new report is saved.
 6. Remove the source document. Verify the source, extracted text, linked report
    content, and pending report proposals are inaccessible and queued for
    deletion, while only content-free run status and safe error metadata remain.

@@ -13,6 +13,7 @@ function createRepositoryMock() {
     id: documentId,
     workspaceId,
     uploadedById: userId,
+    uploadedByUserId: userId,
     status: "uploading" as const,
     originalName: "contract.pdf",
     mediaType: "pdf" as const,

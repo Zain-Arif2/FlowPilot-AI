@@ -1,4 +1,5 @@
 import type { Prisma } from "@flowpilot/db";
+import type { WorkspaceMemberRole } from "@flowpilot/shared";
 
 declare global {
   namespace Express {
@@ -13,6 +14,7 @@ declare global {
         readonly userId: string;
         readonly workspaceId: string;
       };
+      workspaceRole?: WorkspaceMemberRole;
       tenantTransaction?: Prisma.TransactionClient;
     }
   }

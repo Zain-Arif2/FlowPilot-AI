@@ -2,6 +2,7 @@ import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 import type { AppConfig } from "../src/config.js";
 import { createApp } from "../src/app.js";
+import { workspaceServiceDefaults } from "./workspace-service.stub.js";
 
 const config = {
   DATABASE_URL: "postgresql://app:pass@localhost:5432/flowpilot",
@@ -135,6 +136,7 @@ function createTestApp() {
       async logout() {},
     },
     workspaces: {
+      ...workspaceServiceDefaults,
       async list() {
         return [];
       },
@@ -146,6 +148,11 @@ function createTestApp() {
       },
       async verifyOwner(userId: string, requestedWorkspaceId: string) {
         return userId === owner.id && requestedWorkspaceId === workspaceId;
+      },
+      async roleFor(userId: string, requestedWorkspaceId: string) {
+        return userId === owner.id && requestedWorkspaceId === workspaceId
+          ? "admin"
+          : null;
       },
     },
     ...spies,

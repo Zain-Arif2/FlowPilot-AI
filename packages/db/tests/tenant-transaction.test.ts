@@ -4,7 +4,7 @@ import { createWorkspaceRepository } from "../src/repositories/workspace.reposit
 import {
   TenantAccessError,
   withTenantTransaction,
-  withVerifiedWorkspaceOwner,
+  withVerifiedWorkspaceMember,
 } from "../src/tenant-transaction.js";
 
 const context = {
@@ -14,12 +14,13 @@ const context = {
 
 function createTransactionClient(workspaceExists = true) {
   const setTenantContext = vi.fn(async () => 1);
-  const findWorkspace = vi.fn(async () =>
-    workspaceExists ? { id: context.workspaceId } : null,
+  const findMember = vi.fn(async () =>
+    workspaceExists ? { id: context.workspaceId, role: "admin" as const } : null,
   );
   const fakeTransaction = {
     $executeRaw: setTenantContext,
-    workspace: { findFirst: findWorkspace },
+    workspaceMember: { findFirst: findMember, findUnique: findMember },
+    workspace: { findUnique: async () => ({ id: context.workspaceId }) },
   };
   const client = {
     $transaction: async <T>(
@@ -27,12 +28,12 @@ function createTransactionClient(workspaceExists = true) {
     ) => operation(fakeTransaction),
   } as unknown as PrismaClient;
 
-  return { client, setTenantContext, findWorkspace };
+  return { client, setTenantContext, findMember };
 }
 
 describe("tenant transaction authorization", () => {
-  it("keeps checking ownership when no verified request context exists", async () => {
-    const { client, setTenantContext, findWorkspace } =
+  it("keeps checking active membership when no verified request context exists", async () => {
+    const { client, setTenantContext, findMember } =
       createTransactionClient(false);
 
     await expect(
@@ -40,32 +41,32 @@ describe("tenant transaction authorization", () => {
     ).rejects.toBeInstanceOf(TenantAccessError);
 
     expect(setTenantContext).toHaveBeenCalledOnce();
-    expect(findWorkspace).toHaveBeenCalledOnce();
+    expect(findMember).toHaveBeenCalledOnce();
   });
 
-  it("reuses middleware-verified ownership while still setting RLS context", async () => {
-    const { client, setTenantContext, findWorkspace } =
+  it("reuses middleware-verified membership while still setting RLS context", async () => {
+    const { client, setTenantContext, findMember } =
       createTransactionClient();
 
-    const result = await withVerifiedWorkspaceOwner(context, () =>
+    const result = await withVerifiedWorkspaceMember(context, () =>
       withTenantTransaction(client, context, async () => "authorized"),
     );
 
     expect(result).toBe("authorized");
     expect(setTenantContext).toHaveBeenCalledOnce();
-    expect(findWorkspace).not.toHaveBeenCalled();
+    expect(findMember).not.toHaveBeenCalled();
   });
 
-  it("does not repeat the workspace lookup in the owner verifier", async () => {
-    const { client, findWorkspace } = createTransactionClient();
+  it("does not repeat the membership lookup in the verifier", async () => {
+    const { client, findMember } = createTransactionClient();
 
     await expect(
-      createWorkspaceRepository(client).isOwner(
+      createWorkspaceRepository(client).roleFor(
         context.userId,
         context.workspaceId,
       ),
-    ).resolves.toBe(true);
+    ).resolves.toBe("admin");
 
-    expect(findWorkspace).toHaveBeenCalledOnce();
+    expect(findMember).toHaveBeenCalledTimes(2);
   });
 });

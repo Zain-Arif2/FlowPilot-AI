@@ -178,8 +178,8 @@ describe("synthetic document performance boundary", () => {
         },
       },
       workspaces: {
-        async isOwner() {
-          return true;
+        async roleFor() {
+          return "admin";
         },
       },
       storage: {

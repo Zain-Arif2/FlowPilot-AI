@@ -1,20 +1,22 @@
 import type { RequestHandler } from "express";
 import {
   TenantAccessError,
-  withVerifiedWorkspaceOwner,
+  withVerifiedWorkspaceMember,
   withTenantTransaction,
 } from "@flowpilot/db/tenant-transaction";
 import type { PrismaClient } from "@flowpilot/db";
 import { recordRequestTiming } from "@flowpilot/db";
 import { HttpError } from "../errors/api-error.js";
-import { UuidSchema } from "@flowpilot/shared";
+import { UuidSchema, type WorkspaceMemberRole } from "@flowpilot/shared";
 
 export interface WorkspaceAccess {
   readonly userId: string;
   readonly workspaceId: string;
 }
 
-export type WorkspaceVerifier = (context: WorkspaceAccess) => Promise<boolean>;
+export type WorkspaceVerifier = (
+  context: WorkspaceAccess,
+) => Promise<WorkspaceMemberRole | null>;
 
 export function createWorkspaceAuthorization(
   verifyWorkspace: WorkspaceVerifier,
@@ -37,21 +39,40 @@ export function createWorkspaceAuthorization(
 
     const context = { userId: user.id, workspaceId };
     const startedAt = performance.now();
-    let authorized: boolean;
+    let role: WorkspaceMemberRole | null;
     try {
-      authorized = await verifyWorkspace(context);
+      role = await verifyWorkspace(context);
     } finally {
       recordRequestTiming(
         "tenantAuthDurationMs",
         performance.now() - startedAt,
       );
     }
-    if (!authorized) {
+    if (!role) {
       next(new HttpError(404, "NOT_FOUND", "Workspace was not found."));
       return;
     }
     request.workspaceContext = context;
-    withVerifiedWorkspaceOwner(context, next);
+    request.workspaceRole = role;
+    withVerifiedWorkspaceMember(context, next);
+  };
+}
+
+export function requireWorkspaceRole(
+  ...allowedRoles: readonly WorkspaceMemberRole[]
+): RequestHandler {
+  return (request, _response, next) => {
+    if (!request.workspaceRole || !allowedRoles.includes(request.workspaceRole)) {
+      next(
+        new HttpError(
+          403,
+          "FORBIDDEN",
+          "Your workspace role does not allow this action.",
+        ),
+      );
+      return;
+    }
+    next();
   };
 }
 
@@ -59,14 +80,19 @@ export function createPrismaWorkspaceVerifier(client: PrismaClient): WorkspaceVe
   return async (context) => {
     try {
       const workspace = await withTenantTransaction(client, context, (transaction) =>
-        transaction.workspace.findFirst({
-          where: { id: context.workspaceId, ownerId: context.userId },
-          select: { id: true },
+        transaction.workspaceMember.findUnique({
+          where: {
+            workspaceId_userId: {
+              workspaceId: context.workspaceId,
+              userId: context.userId,
+            },
+          },
+          select: { role: true },
         }),
       );
-      return workspace !== null;
+      return workspace?.role ?? null;
     } catch (error) {
-      if (error instanceof TenantAccessError) return false;
+      if (error instanceof TenantAccessError) return null;
       throw error;
     }
   };

@@ -84,6 +84,11 @@ export function createApprovalRepository(client: PrismaClient) {
         ) {
           throw new ApprovalDecisionError("NOT_PENDING");
         }
+        const workspace = await transaction.workspace.findUnique({
+          where: { id: context.workspaceId },
+          select: { ownerId: true },
+        });
+        if (!workspace) throw new ApprovalDecisionError("NOT_FOUND");
 
         const now = new Date();
         const nextStatus = input.decision === "rejected" ? "rejected" : "approved";
@@ -96,7 +101,8 @@ export function createApprovalRepository(client: PrismaClient) {
           data: {
             status: nextStatus,
             decidedAt: now,
-            decidedById: context.userId,
+            decidedById: workspace.ownerId,
+            decidedByUserId: context.userId,
           },
         });
         if (claimed.count !== 1) throw new ApprovalDecisionError("NOT_PENDING");

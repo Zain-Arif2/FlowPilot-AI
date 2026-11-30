@@ -2,6 +2,8 @@ import request from "supertest";
 import { describe, expect, it } from "vitest";
 import type { AppConfig } from "../src/config.js";
 import { createApp } from "../src/app.js";
+import { workspaceServiceDefaults } from "./workspace-service.stub.js";
+import type { WorkspaceMemberRole } from "@flowpilot/shared";
 
 const config = {
   DATABASE_URL: "postgresql://app:pass@localhost:5432/flowpilot",
@@ -80,7 +82,7 @@ const report = {
   createdAt: "2026-01-01T00:00:00.000Z",
 };
 
-function createTestApp() {
+function createTestApp(role: WorkspaceMemberRole = "admin") {
   const app = createApp(config, {
     auth: {
       async register() {
@@ -106,6 +108,7 @@ function createTestApp() {
       async logout() {},
     },
     workspaces: {
+      ...workspaceServiceDefaults,
       async list() {
         return [];
       },
@@ -117,6 +120,9 @@ function createTestApp() {
       },
       async verifyOwner(_userId: string, requestedWorkspaceId: string) {
         return requestedWorkspaceId === workspaceId;
+      },
+      async roleFor(_userId: string, requestedWorkspaceId: string) {
+        return requestedWorkspaceId === workspaceId ? role : null;
       },
     },
     documents: {
@@ -247,5 +253,33 @@ describe("authenticated document workflow API contracts", () => {
     ).expect(200);
     expect(fetched.body.content.summary).toBe("A short summary.");
     expect(fetched.body.createdAt).toBe(report.createdAt);
+  });
+
+  it("lets Reviewers read source documents but not upload or modify workflows", async () => {
+    const app = createTestApp("reviewer");
+    const auth = {
+      Cookie: "__Host-flowpilot_access=owner-session",
+      Origin: config.APP_ORIGIN,
+    };
+    const documents = await request(app)
+      .get(`/api/v1/workspaces/${workspaceId}/documents`)
+      .set(auth);
+    expect(documents.status).toBe(200);
+
+    const uploadIntent = await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/documents`)
+      .set(auth)
+      .send({
+        filename: "new-complaint.txt",
+        mediaType: "text/plain",
+        byteSize: 64,
+      });
+    expect(uploadIntent.status).toBe(403);
+
+    const workflow = await request(app)
+      .put(`/api/v1/workspaces/${workspaceId}/workflows/${workflowId}`)
+      .set({ ...auth, "If-Match": '"workflow-1"' })
+      .send({ name: "Changed workflow", definition });
+    expect(workflow.status).toBe(403);
   });
 });

@@ -6,18 +6,17 @@ export interface TenantContext {
   readonly userId: string;
   readonly workspaceId: string;
 }
+const verifiedWorkspaceMember = new AsyncLocalStorage<TenantContext>();
 
-const verifiedWorkspaceOwner = new AsyncLocalStorage<TenantContext>();
-
-export function withVerifiedWorkspaceOwner<T>(
+export function withVerifiedWorkspaceMember<T>(
   context: TenantContext,
   callback: () => T,
 ): T {
-  return verifiedWorkspaceOwner.run(context, callback);
+  return verifiedWorkspaceMember.run(context, callback);
 }
 
-function isWorkspaceOwnerVerified(context: TenantContext): boolean {
-  const verified = verifiedWorkspaceOwner.getStore();
+function isWorkspaceMemberVerified(context: TenantContext): boolean {
+  const verified = verifiedWorkspaceMember.getStore();
   return (
     verified?.userId === context.userId &&
     verified.workspaceId === context.workspaceId
@@ -65,10 +64,13 @@ export async function withTenantTransaction<T>(
       `,
     );
 
-    if (!isWorkspaceOwnerVerified(context)) {
+    if (!isWorkspaceMemberVerified(context)) {
       const workspace = await measureDatabaseQuery(() =>
-        transaction.workspace.findFirst({
-          where: { id: context.workspaceId, ownerId: context.userId },
+        transaction.workspaceMember.findFirst({
+          where: {
+            workspaceId: context.workspaceId,
+            userId: context.userId,
+          },
           select: { id: true },
         }),
       );

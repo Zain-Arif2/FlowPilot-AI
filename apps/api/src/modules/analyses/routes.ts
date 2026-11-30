@@ -10,7 +10,10 @@ import {
   UuidSchema,
 } from "@flowpilot/shared";
 import { HttpError } from "../../errors/api-error.js";
-import { createWorkspaceAuthorization } from "../../middleware/workspace.js";
+import {
+  createWorkspaceAuthorization,
+  requireWorkspaceRole,
+} from "../../middleware/workspace.js";
 import type {
   SupportAnalysisService,
   WorkspaceService,
@@ -25,7 +28,7 @@ export function createSupportAnalysisRouter(
   const router = Router();
   router.use(authenticate);
   const authorizeWorkspace = createWorkspaceAuthorization(({ userId, workspaceId }) =>
-    workspaces.verifyOwner(userId, workspaceId),
+    workspaces.roleFor(userId, workspaceId),
   );
 
   router.get(
@@ -46,6 +49,7 @@ export function createSupportAnalysisRouter(
   router.post(
     "/:workspaceId/analyses",
     authorizeWorkspace,
+    requireWorkspaceRole("admin", "member"),
     async (request, response) => {
       const user = request.authUser;
       const workspaceId = request.params.workspaceId;
@@ -79,6 +83,7 @@ export function createSupportAnalysisRouter(
   router.patch(
     "/:workspaceId/replies/:replyId",
     authorizeWorkspace,
+    requireWorkspaceRole("admin", "member"),
     async (request, response) => {
       const user = request.authUser;
       const { workspaceId, replyId } = request.params;
@@ -103,6 +108,7 @@ export function createSupportAnalysisRouter(
   router.post(
     "/:workspaceId/replies/:replyId/decisions",
     authorizeWorkspace,
+    requireWorkspaceRole("admin", "reviewer"),
     async (request, response) => {
       const user = request.authUser;
       const { workspaceId, replyId } = request.params;

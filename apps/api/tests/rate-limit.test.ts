@@ -3,6 +3,7 @@ import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 import type { AppConfig } from "../src/config.js";
 import { createApp } from "../src/app.js";
+import { workspaceServiceDefaults } from "./workspace-service.stub.js";
 import {
   createRateLimitMiddleware,
   createRedisRateLimitStore,
@@ -62,6 +63,7 @@ function createTestApp(store: RateLimitStore) {
       async logout() {},
     },
     workspaces: {
+      ...workspaceServiceDefaults,
       async list() {
         return [];
       },
@@ -73,6 +75,9 @@ function createTestApp(store: RateLimitStore) {
       },
       async verifyOwner() {
         return true;
+      },
+      async roleFor() {
+        return "admin";
       },
     },
     rateLimiter: createRateLimitMiddleware(store),

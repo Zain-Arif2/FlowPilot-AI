@@ -26,6 +26,7 @@ import { SettingsView } from "../settings/settings-view.js";
 import { WorkflowBuilderView } from "../workflow-builder/workflow-builder-view.js";
 import { SupportDashboard } from "../support-dashboard/support-dashboard.js";
 import { AdvancedView } from "../support-dashboard/advanced.js";
+import { TeamPage } from "../team/team-page.js";
 
 export function WorkspacePanel({
   user,
@@ -38,6 +39,7 @@ export function WorkspacePanel({
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [loadingWorkspaces, setLoadingWorkspaces] = useState(true);
+  const [inviteToken, setInviteToken] = useState<string | null>(null);
 
   const [activeView, setActiveView] = useState<AppView>("home");
   const [builderWorkflowId, setBuilderWorkflowId] = useState<string | null>(
@@ -66,6 +68,12 @@ export function WorkspacePanel({
 
   useEffect(() => {
     let active = true;
+    const invite = new URLSearchParams(window.location.hash.slice(1)).get("invite");
+    if (invite && invite.length >= 40 && invite.length <= 128) {
+      setInviteToken(invite);
+      setActiveView("team");
+      window.history.replaceState({}, "", "/app");
+    }
     apiRequest("/workspaces", WorkspaceListSchema)
       .then((items) => {
         if (!active) return;
@@ -171,6 +179,22 @@ export function WorkspacePanel({
               <Skeleton className="h-28 w-full rounded-xl" />
             </div>
           </div>
+        ) : !selectedWorkspace && (activeView === "team" || inviteToken) ? (
+          <TeamPage
+            key="pending-invite"
+            workspace={null}
+            inviteToken={inviteToken}
+            onInviteAccepted={async (workspaceId) => {
+              const items = await apiRequest("/workspaces", WorkspaceListSchema);
+              const acceptedWorkspace = items.find((item) => item.id === workspaceId);
+              if (!acceptedWorkspace) {
+                throw new Error("The accepted workspace was not returned by the API.");
+              }
+              setWorkspaces(items);
+              setSelectedId(workspaceId);
+              setInviteToken(null);
+            }}
+          />
         ) : !selectedWorkspace ? (
           <div className="mx-auto max-w-xl py-12">
             <EmptyState
@@ -234,6 +258,24 @@ export function WorkspacePanel({
                 documents={resources.documents}
                 onReload={resources.reload}
                 historyOnly
+              />
+            )}
+
+            {activeView === "team" && (
+              <TeamPage
+                key={inviteToken ? "pending-invite" : selectedWorkspace.id}
+                workspace={inviteToken ? null : selectedWorkspace}
+                inviteToken={inviteToken}
+                onInviteAccepted={async (workspaceId) => {
+                  const items = await apiRequest("/workspaces", WorkspaceListSchema);
+                  const acceptedWorkspace = items.find((item) => item.id === workspaceId);
+                  if (!acceptedWorkspace) {
+                    throw new Error("The accepted workspace was not returned by the API.");
+                  }
+                  setWorkspaces(items);
+                  setSelectedId(workspaceId);
+                  setInviteToken(null);
+                }}
               />
             )}
 

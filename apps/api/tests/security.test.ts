@@ -8,6 +8,7 @@ import { requestContext } from "../src/middleware/request-context.js";
 import { createCsrfProtection } from "../src/middleware/csrf.js";
 import { authCookieOptions, createJwtAuthentication } from "../src/middleware/auth.js";
 import { createWorkspaceAuthorization } from "../src/middleware/workspace.js";
+import type { WorkspaceMemberRole } from "@flowpilot/shared";
 
 function createSecurityTestApp(
   verifyAccessToken: (token: string) => {
@@ -19,7 +20,7 @@ function createSecurityTestApp(
   verifyWorkspace: (context: {
     userId: string;
     workspaceId: string;
-  }) => Promise<boolean>,
+  }) => Promise<WorkspaceMemberRole | null>,
 ) {
   const app = express();
   const router = express.Router();
@@ -65,7 +66,7 @@ describe("API security middleware", () => {
   it("denies unauthenticated workspace actions without revealing resources", async () => {
     const app = createSecurityTestApp(
       () => null,
-      async () => true,
+      async () => "admin",
     );
     const response = await request(app)
       .post("/api/v1/workspaces/00000000-0000-4000-8000-000000000001/action")
@@ -76,7 +77,7 @@ describe("API security middleware", () => {
     expect(response.body.error.requestId).toBeTruthy();
   });
 
-  it("returns the same not-found response for a workspace not owned by the user", async () => {
+  it("returns the same not-found response for a workspace the user cannot access", async () => {
     const app = createSecurityTestApp(
       () => ({
         id: "user-1",
@@ -84,7 +85,7 @@ describe("API security middleware", () => {
         firstName: null,
         lastName: null,
       }),
-      async () => false,
+      async () => null,
     );
     const response = await request(app)
       .post("/api/v1/workspaces/00000000-0000-4000-8000-000000000001/action")
@@ -104,7 +105,7 @@ describe("API security middleware", () => {
         firstName: null,
         lastName: null,
       }),
-      async () => true,
+      async () => "admin",
     );
     await request(app)
       .post("/api/v1/workspaces/00000000-0000-4000-8000-000000000001/action")
@@ -115,7 +116,7 @@ describe("API security middleware", () => {
 
   it("passes the access JWT cookie directly to the verifier", async () => {
     const verifier = vi.fn(() => null);
-    const app = createSecurityTestApp(verifier, async () => true);
+    const app = createSecurityTestApp(verifier, async () => "admin");
     await request(app)
       .post("/api/v1/workspaces/00000000-0000-4000-8000-000000000001/action")
       .set("Origin", "http://localhost:3000")

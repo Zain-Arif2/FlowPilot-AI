@@ -49,6 +49,7 @@ export const WorkspaceSchema = z
     ownerId: UuidSchema,
     name: z.string().min(1).max(120),
     createdAt: z.string().datetime(),
+    role: z.enum(["admin", "member", "reviewer"]).optional(),
   })
   .strict();
 

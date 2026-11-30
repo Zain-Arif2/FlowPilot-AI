@@ -1,17 +1,18 @@
 # Implementation Plan: Multi-Agent Support Analysis
 
-**Branch**: `feat/phase-c` | **Date**: 2026-11-24 | **Spec**: [spec.md](./spec.md)
+**Branch**: `feat/phase-d` | **Date**: 2026-11-24 | **Spec**: [spec.md](./spec.md)
 
-**Updated**: 2026-11-27
+**Updated**: 2026-11-30
 
 ## Summary
 
 Extend the existing FlowPilot AI application rather than replacing it. First
 fix registration and dialog focus; next add a bounded, typed agent foundation
 on the existing Express, Prisma, Neon, Upstash/BullMQ, and OpenRouter services.
-Then build a plain-language complaint/FAQ analysis journey and finally add
-team membership. Keep the existing React Flow workflow editor and its
-execution/history/report features available under Advanced.
+Then build a plain-language complaint/FAQ analysis journey and add team
+membership. Phases A–D are implemented in code on separate branches; Phase D
+is undergoing final validation. Keep the existing React Flow workflow editor
+and its execution/history/report features available under Advanced.
 
 ## Technical Context
 
@@ -54,10 +55,12 @@ service. Keep auth, ownership, tenant isolation, RLS, and current production
 privacy settings. The pnpm migration preserves current-main API/runtime and
 Vercel settings.
 
-**Scale/Scope**: Existing workspace-owner behavior remains until Phase D. Phase
-D adds Admin/Member/Reviewer membership, expiring invitations, and membership-
-aware RLS. Existing workflows remain bounded DAGs (maximum 25 nodes and 60
-edges); the agent plan has its separate lower bounds above.
+**Scale/Scope**: Phase D maps the existing workspace owner to Admin and uses
+active Admin/Member/Reviewer membership for server authorization. Invites are
+single-use, expiring, hashed, revocable, and bound to email/role. Its additive
+migration is unapplied; database-backed RLS remains unverified. Existing
+workflows remain bounded DAGs (maximum 25 nodes and 60 edges); the agent plan
+has its separate lower bounds above.
 
 ## Constitution Check
 
@@ -66,23 +69,21 @@ edges); the agent plan has its separate lower bounds above.
 | Principle | Gate |
 |---|---|
 | Modular architecture | **PASS** — one web app, one API, one worker, and only shared contracts/database packages; no per-domain services. |
-| Privacy and workspace isolation | **PASS for current owner-only code paths** — ownership checks and workspace-scoped repositories exist. New agent RLS policies are in an additive migration that has not been applied; database-backed verification is not yet run. Membership-aware roles/RLS remain Phase D work. |
+| Privacy and workspace isolation | **Code-level checks implemented** — workspace APIs and workers require active membership; role enforcement is server-side. Additive migrations are unapplied, so live RLS and database isolation are unverified. |
 | Validate trust boundaries | **PASS for existing APIs/workflows, Phase B agent plans/handoffs, and Phase C support evidence** — Zod validates requests, registered plans, source citations, drafts, and decisions. |
 | Approved AI tooling | **PASS** — Research, Response, and Reporting are code-registered; tools are explicit and schema-validated; generated code is never executed. |
-| Human approval | **PASS for existing report replacement and Phase C reply drafts** — support replies remain drafts until an explicit, revision-bound approval or rejection; team roles/attribution enforcement remains Phase D. |
-| TypeScript and conventions | **PASS** — strict TypeScript across all app code, shared inferred types, and documented `any` exceptions only. |
-| Automated tests | **PASS for Phase A–C code-level checks** — the current Phase C branch passes 52 test files (190 passed, 1 live-provider test skipped), lint, typecheck, and build. Isolated-database integration and database-backed RLS tests remain unverified because no disposable services were configured and the additive migrations are unapplied; Phase D remains planned. |
+| Human approval | **Implemented in code** — support replies remain drafts until explicit revision-bound approval/rejection; Reviewer/Admin roles decide, and sensitive report replacement details are restricted to Reviewer/Admin. |
+| TypeScript and conventions | **PASS** — strict TypeScript across app code; Phase D adds no `any` or suppression directives. |
+| Automated tests | Phase A–C validation is recorded in their phase history. Phase D role/invite/API/repository/UI tests are being added and run; isolated-database integration and database-backed RLS remain unverified because no disposable services are configured and migrations are unapplied. |
 | Reliability and observability | **PASS for implemented code paths** — agent plans/tasks use the existing database/outbox/BullMQ flow, bounded retries, and content-free failure logging; the additive migration remains unapplied. |
 | Performance and scalability | **PASS** — document and graph bounds are explicit; stateless API and queue workers can scale independently. |
-| Simplicity | **PASS** — extend the existing API/worker/database; no new services, provider, connector, arbitrary code, or package manager. |
+| Simplicity | **PASS** — extend the existing API/worker/database; no new services, provider, connector, or arbitrary code. pnpm is the selected package manager. |
 
-No requested behavior conflicts with the constitution. Phases A and B have
-been implemented and verified in their phase commits. Phase C support-analysis
-code and additive SQL are implemented on `feat/phase-c`; unit/API/jsdom tests,
-lint, typecheck, and build pass. Isolated-database integration, live RLS,
+No requested behavior conflicts with the constitution. Phases A–C have been
+implemented in their phase commits. Phase D membership and invitation code,
+tests, and additive migration are being validated on `feat/phase-d`. All Phase
+B–D migrations remain unapplied; hosted RLS, isolated-database integration,
 responsive/accessibility, and end-to-end user acceptance remain unverified.
-The Phase C migration is unapplied. Phase D membership and invitation work
-remains planned.
 
 ## Project Structure
 
@@ -119,7 +120,7 @@ apps/
 ├── api/
 │   ├── src/server.ts
 │   ├── src/app.ts
-│   ├── src/middleware/                  # Session, owner scope, CSRF, errors
+│   ├── src/middleware/                  # Session, membership/role scope, CSRF, errors
 │   ├── src/modules/
 │   │   ├── auth/
 │   │   ├── workspaces/
@@ -131,8 +132,6 @@ apps/
 │   │   ├── agent-executions/            # Phase B orchestration API
 │   │   ├── analyses/                    # Phase C support-analysis API
 │   │   ├── replies/                     # Phase C/D draft decisions
-│   │   ├── workspace-members/           # Phase D role management
-│   │   └── workspace-invites/           # Phase D hashed invite links
 │   ├── src/adapters/                    # OpenRouter and object storage
 │   └── tests/
 └── worker/
@@ -155,7 +154,7 @@ packages/
 └── db/
     ├── prisma/
     │   ├── schema.prisma
-    │   └── migrations/                  # Includes reviewed RLS policies
+    │   └── migrations/                  # Additive SQL; shared DB application pending
     └── src/
         ├── client.ts
         ├── tenant-transaction.ts
@@ -166,7 +165,7 @@ pnpm-workspace.yaml
 tsconfig.base.json
 ```
 
-**Structure Decision**: This repository already contains the npm Workspaces
+**Structure Decision**: This repository already contains the pnpm Workspaces
 monorepo, Next.js app, Express API, BullMQ worker, shared Zod package, Prisma
 models/repositories, and React Flow builder. Extend these boundaries rather
 than scaffolding a replacement. Keep agent definitions and the tool allowlist
@@ -200,7 +199,7 @@ API/worker configuration remain in place.
    replace the main path with the three-screen wizard. Keep existing workflow
    features accessible under Advanced. Keep the end-to-end upload cap at
    4,000,000 bytes across API, worker, UI, tests, and contract.
-4. **D — Team workspace**: add membership, role enforcement, invites,
+4. **D — Team workspace**: implement membership, role enforcement, invites,
    workspace switching/team UI, decision attribution, and membership-aware
    RLS. Map existing workspace owner to Admin.
 
@@ -254,8 +253,7 @@ has an independent test and acceptance checkpoint in [tasks.md](./tasks.md).
   requests, and database transactions. A centralized error mapper returns
   stable error codes and a request ID without stack traces or private payloads.
 - The API contract is [contracts/openapi.yaml](./contracts/openapi.yaml).
-  It describes the target, phased contract; endpoints marked planned are not
-  implemented until their phase is approved and delivered. Shared Zod schemas
+  It describes the implemented Phase A–D API contracts. Shared Zod schemas
   are the runtime source of truth; contract changes must be explicit and
   reviewed with those schemas.
 - Workflow updates use an expected revision to reject stale edits. Run creation
@@ -270,7 +268,7 @@ budget above; support-specific complaint/FAQ composition and draft evidence
 belong to Phase C.
 
 1. The existing proposal endpoint accepts a bounded prompt and optional ready
-   `documentId`; it verifies owner scope and sends only the prompt/context
+   `documentId`; it verifies Admin membership and sends only the prompt/context
    needed to propose a workflow to an allowlisted OpenRouter model. Document
    analysis happens in its own validated workflow step.
 2. Request strict JSON Schema output for a versioned workflow graph. If the
@@ -333,9 +331,8 @@ belong to Phase C.
 
 - Prisma repositories accept an authenticated user context and, for tenant
   data, a verified workspace context. Every workspace-owned table has RLS;
-  policies default deny when transaction-local context is missing. Until Phase
-  D the authorization predicate is workspace owner; Phase D changes it to
-  active membership while retaining RLS and server-side role checks. Runtime
+  policies default deny when transaction-local context is missing. Phase D
+  uses active membership while retaining RLS and server-side role checks. Runtime
   DB roles do not own tables or bypass RLS; migrations use a separate role.
 - Use one shared Prisma client per long-running API/worker process. Runtime
   services use Neon's pooled endpoint; migrations use the direct endpoint.
@@ -383,8 +380,9 @@ belong to Phase C.
   credentials (guarded by `FLOWPILOT_TEST_CONFIRM_NON_PRODUCTION`). Verify
   cross-workspace denial, duplicate job delivery, worker restart recovery,
   approval pause/resume, safe retry, and document deletion including Cloudinary
-  asset cleanup. Phase D adds multi-role permissions, membership changes,
-  invitation lifecycle, immediate revocation, and cross-workspace isolation.
+  asset cleanup. Phase D code adds multi-role permissions, membership changes,
+  invitation lifecycle, immediate revocation, and cross-workspace checks. Live
+  RLS verification still requires an isolated database and approved migration.
 - A small evaluation set checks OpenRouter output quality and the spec's
   document success criteria; it is opt-in and not part of deterministic unit
   tests.

@@ -15,6 +15,7 @@ const workspace: Workspace = {
   ownerId: "00000000-0000-4000-8000-000000000001",
   name: "Support team",
   createdAt: "2026-01-01T00:00:00.000Z",
+  role: "admin",
 };
 const complaintId = "00000000-0000-4000-8000-000000000031";
 const faqId = "00000000-0000-4000-8000-000000000032";
@@ -217,5 +218,30 @@ describe("support dashboard", () => {
       "value",
       updatedDraft.content,
     );
+  });
+
+  it("lets Reviewers review evidence and decide without editing or starting analyses", async () => {
+    installFetch(() => jsonResponse([completedAnalysis]));
+    render(
+      <SupportDashboard
+        workspace={{ ...workspace, role: "reviewer" }}
+        documents={documents}
+        onReload={async () => {}}
+      />,
+    );
+
+    expect(await screen.findByText("Review customer replies, with a human in control."))
+      .toBeTruthy();
+    expect(screen.queryByRole("button", { name: "New Analysis" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try sample data" })).toBeNull();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open analysis" }));
+    expect(
+      await screen.findByText("FAQ evidence: “We review billing questions.”"),
+    ).toBeTruthy();
+    expect(screen.getByLabelText("Reply draft")).toHaveProperty("readOnly", true);
+    expect(screen.queryByRole("button", { name: "Save draft" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy();
   });
 });

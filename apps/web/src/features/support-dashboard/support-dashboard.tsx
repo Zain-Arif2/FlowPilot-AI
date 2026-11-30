@@ -74,6 +74,8 @@ export function SupportDashboard({
     [documents],
   );
   const currentDraft = activeAnalysis?.drafts[draftIndex] ?? null;
+  const canPrepare = workspace.role !== "reviewer";
+  const canDecide = workspace.role === "admin" || workspace.role === "reviewer";
 
   const reloadAnalyses = useCallback(async () => {
     const list = await apiRequest(
@@ -319,27 +321,32 @@ export function SupportDashboard({
             <CardHeader>
               <p className="text-sm font-semibold text-[#6d4aff]">FlowPilot Support</p>
               <CardTitle className="text-2xl">
-                Prepare thoughtful replies, with a human in control.
+                {canPrepare
+                  ? "Prepare thoughtful replies, with a human in control."
+                  : "Review customer replies, with a human in control."}
               </CardTitle>
               <p className="max-w-2xl text-sm text-[#686876]">
-                Add customer complaints and your FAQ. FlowPilot prepares findings, reply
-                drafts, and a report for your review. Replies are never sent.
+                {canPrepare
+                  ? "Add customer complaints and your FAQ. FlowPilot prepares findings, reply drafts, and a report for your review. Replies are never sent."
+                  : "Review findings, FAQ evidence, and reply drafts. Approve or reject each reply; nothing is ever sent."}
               </p>
             </CardHeader>
-            <CardContent className="flex flex-wrap gap-3">
-              <Button size="lg" onClick={startNewAnalysis}>
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                New Analysis
-              </Button>
-              <Button
-                size="lg"
-                variant="outline"
-                disabled={busy}
-                onClick={() => void loadSampleData()}
-              >
-                {busy ? "Preparing sample files..." : "Try sample data"}
-              </Button>
-            </CardContent>
+            {canPrepare ? (
+              <CardContent className="flex flex-wrap gap-3">
+                <Button size="lg" onClick={startNewAnalysis}>
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  New Analysis
+                </Button>
+                <Button
+                  size="lg"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void loadSampleData()}
+                >
+                  {busy ? "Preparing sample files..." : "Try sample data"}
+                </Button>
+              </CardContent>
+            ) : null}
           </Card>
         ) : (
           <div>
@@ -598,15 +605,16 @@ export function SupportDashboard({
               </CardHeader>
               <CardContent className="space-y-4">
                 <label htmlFor="reply-draft" className="sr-only">
-                  Edit reply draft
+                  {canPrepare ? "Edit reply draft" : "Reply draft"}
                 </label>
                 <textarea
                   id="reply-draft"
                   rows={6}
                   maxLength={10_000}
+                  readOnly={!canPrepare}
                   value={draftContent}
                   onChange={(event) => setDraftContent(event.currentTarget.value)}
-                  className="w-full rounded-lg border border-[#d9d8e2] bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6d4aff]/40"
+                  className="w-full rounded-lg border border-[#d9d8e2] bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6d4aff]/40 read-only:bg-[#f5f5f8]"
                 />
                 {currentDraft.evidence.map((evidence) => (
                   <p key={evidence.sourceId} className="text-xs text-[#686876]">
@@ -629,23 +637,33 @@ export function SupportDashboard({
                   </div>
                 ) : null}
                 <div className="flex flex-wrap gap-2">
-                  <Button
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => void saveDraft()}
-                  >
-                    Save draft
-                  </Button>
-                  <Button
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => void saveDraft("rejected")}
-                  >
-                    Reject
-                  </Button>
-                  <Button disabled={busy} onClick={() => void saveDraft("approved")}>
-                    {busy ? "Saving..." : "Save and approve"}
-                  </Button>
+                  {canPrepare ? (
+                    <Button
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => void saveDraft()}
+                    >
+                      Save draft
+                    </Button>
+                  ) : null}
+                  {canDecide ? (
+                    <>
+                      <Button
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => void saveDraft("rejected")}
+                      >
+                        Reject
+                      </Button>
+                      <Button disabled={busy} onClick={() => void saveDraft("approved")}>
+                        {busy
+                          ? "Saving..."
+                          : canPrepare
+                            ? "Save and approve"
+                            : "Approve"}
+                      </Button>
+                    </>
+                  ) : null}
                   {draftIndex > 0 ? (
                     <Button
                       variant="ghost"

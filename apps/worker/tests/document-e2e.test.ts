@@ -299,8 +299,8 @@ function createE2EHarness(options: { pauseBeforeReportStep?: boolean } = {}) {
       documents: documentRepo,
       reports: reportRepo,
       workspaces: {
-        async isOwner(_userId: string, requestedWorkspaceId: string) {
-          return requestedWorkspaceId === workspaceId;
+        async roleFor(_userId: string, requestedWorkspaceId: string) {
+          return requestedWorkspaceId === workspaceId ? "admin" : null;
         },
       },
       storage,

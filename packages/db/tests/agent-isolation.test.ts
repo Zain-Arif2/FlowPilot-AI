@@ -10,6 +10,14 @@ const executionId = "00000000-0000-4000-8000-000000000021";
 function createRepository() {
   const transaction = {
     $executeRaw: vi.fn(async () => 1),
+    workspaceMember: {
+      findFirst: vi.fn(async ({ where }: { where: { workspaceId: string; userId: string } }) =>
+        where.workspaceId === workspaceId && where.userId === userId
+          ? { id: workspaceId, role: "admin" as const }
+          : null,
+      ),
+      findUnique: vi.fn(async () => ({ id: workspaceId, role: "admin" as const })),
+    },
     workspace: {
       findFirst: vi.fn(async ({ where }: { where: { id: string; ownerId: string } }) =>
         where.id === workspaceId && where.ownerId === userId
@@ -59,8 +67,8 @@ describe("agent repository workspace isolation", () => {
     ).rejects.toThrow("cannot access this workspace");
 
     expect(transaction.agentExecution.findFirst).not.toHaveBeenCalled();
-    expect(transaction.workspace.findFirst).toHaveBeenCalledWith({
-      where: { id: otherWorkspaceId, ownerId: userId },
+    expect(transaction.workspaceMember.findFirst).toHaveBeenCalledWith({
+      where: { workspaceId: otherWorkspaceId, userId },
       select: { id: true },
     });
   });

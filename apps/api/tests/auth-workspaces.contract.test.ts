@@ -32,10 +32,14 @@ const config = {
 const firstUser = {
   id: "00000000-0000-4000-8000-000000000001",
   email: "first@example.com",
+  firstName: "Jamie",
+  lastName: "Example",
 };
 const secondUser = {
   id: "00000000-0000-4000-8000-000000000002",
   email: "second@example.com",
+  firstName: "Riley",
+  lastName: "Support",
 };
 const firstWorkspace = {
   id: "00000000-0000-4000-8000-000000000011",
@@ -68,11 +72,7 @@ function createTestApp() {
   const services = {
     auth: {
       async register() {
-        return {
-          user: firstUser,
-          accessToken: firstToken,
-          refreshToken: firstRefreshToken,
-        };
+        return firstUser;
       },
       async login(input: { email: string; password: string }) {
         if (
@@ -160,18 +160,21 @@ function createTestApp() {
 }
 
 describe("authentication and workspace API contract", () => {
-  it("registers without returning the password or session token", async () => {
+  it("registers a named profile without issuing a session cookie", async () => {
     const { app } = createTestApp();
     const response = await request(app)
       .post("/api/v1/auth/register")
       .set("Origin", config.APP_ORIGIN)
-      .send({ email: "first@example.com", password: "correct horse battery" })
+      .send({
+        firstName: "Jamie",
+        lastName: "Example",
+        email: "first@example.com",
+        password: "correct horse battery",
+      })
       .expect(201);
 
     expect(response.body).toEqual(firstUser);
-    const cookie = response.headers["set-cookie"]?.[0] ?? "";
-    expect(cookie).toContain("HttpOnly");
-    expect(cookie).toContain("Secure");
+    expect(response.headers["set-cookie"]).toBeUndefined();
     expect(JSON.stringify(response.body)).not.toContain("password");
     expect(JSON.stringify(response.body)).not.toContain(firstToken);
   });
@@ -185,7 +188,9 @@ describe("authentication and workspace API contract", () => {
       .expect(200);
 
     expect(response.body).toEqual(firstUser);
-    expect(response.headers["set-cookie"]?.[0] ?? "").toContain("__Host-flowpilot_access=");
+    expect(response.headers["set-cookie"]?.[0] ?? "").toContain(
+      "__Host-flowpilot_access=",
+    );
   });
 
   it("uses the same credential error for an unknown account and a wrong password", async () => {
@@ -258,8 +263,12 @@ describe("authentication and workspace API contract", () => {
     expect(refreshTokens.has(firstRefreshToken)).toBe(false);
     const rawSetCookie = response.headers["set-cookie"];
     const setCookies = Array.isArray(rawSetCookie) ? rawSetCookie : [];
-    expect(setCookies.some((c: string) => c.includes("__Host-flowpilot_access=;"))).toBe(true);
-    expect(setCookies.some((c: string) => c.includes("__Host-flowpilot_refresh=;"))).toBe(true);
+    expect(
+      setCookies.some((c: string) => c.includes("__Host-flowpilot_access=;")),
+    ).toBe(true);
+    expect(
+      setCookies.some((c: string) => c.includes("__Host-flowpilot_refresh=;")),
+    ).toBe(true);
     await request(app)
       .get("/api/v1/auth/me")
       .set("Cookie", `__Host-flowpilot_access=${firstToken}`)

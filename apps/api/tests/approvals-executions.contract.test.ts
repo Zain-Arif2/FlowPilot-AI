@@ -32,10 +32,14 @@ const config = {
 const owner = {
   id: "00000000-0000-4000-8000-000000000001",
   email: "owner@example.com",
+  firstName: null,
+  lastName: null,
 };
 const otherUser = {
   id: "00000000-0000-4000-8000-000000000002",
   email: "other@example.com",
+  firstName: null,
+  lastName: null,
 };
 const workspaceId = "00000000-0000-4000-8000-000000000011";
 const otherWorkspaceId = "00000000-0000-4000-8000-000000000012";
@@ -90,13 +94,21 @@ function createTestApp() {
   const app = createApp(config, {
     auth: {
       async register() {
-        return { user: owner, accessToken: "owner-session", refreshToken: "owner-refresh" };
+        return owner;
       },
       async login() {
-        return { user: owner, accessToken: "owner-session", refreshToken: "owner-refresh" };
+        return {
+          user: owner,
+          accessToken: "owner-session",
+          refreshToken: "owner-refresh",
+        };
       },
       async refresh() {
-        return { user: owner, accessToken: "owner-session", refreshToken: "owner-refresh" };
+        return {
+          user: owner,
+          accessToken: "owner-session",
+          refreshToken: "owner-refresh",
+        };
       },
       verifyAccessToken(token: string) {
         return usersByToken.get(token) ?? null;

@@ -130,12 +130,12 @@ and safe retry behavior.
 
 ### Phase A - Registration and focus fixes (Priority: P1)
 
-A new user registers with first and last name, email, and password. Registration creates the account but does not authenticate the user; success takes them to login. Creating a workspace must not steal focus from the workspace-name field or move its caret while the user types.
+A new user registers with first and last name, email, and password. Names are trimmed, accept Unicode, and contain 1–50 characters after trimming. Registration creates the account but does not authenticate the user; success takes them to login. Creating a workspace must not steal focus from the workspace-name field or move its caret while the user types.
 
 **Independent Test**: Register a user, verify the account is not signed in, verify navigation to login, then create a workspace while typing and confirm focus and caret remain stable.
 
 **Acceptance Scenarios**:
-1. Registration requires validated first and last names; a successful registration returns to login and sets no authentication cookies.
+1. Registration requires trimmed, Unicode-capable first and last names of 1–50 characters; a successful registration returns to login and sets no authentication cookies.
 2. The user can log in with the new account and sees their profile name.
 3. Opening the create-workspace dialog focuses its name field; typing multiple characters leaves focus and caret in that field; closing restores focus to the trigger.
 

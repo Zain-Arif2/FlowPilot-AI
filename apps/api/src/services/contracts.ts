@@ -27,7 +27,7 @@ export interface IssuedAuthTokens {
 }
 
 export interface AuthService {
-  register(input: RegisterRequest): Promise<IssuedAuthTokens>;
+  register(input: RegisterRequest): Promise<User>;
   login(input: LoginRequest): Promise<IssuedAuthTokens>;
   refresh(rawRefreshToken: string): Promise<IssuedAuthTokens | null>;
   verifyAccessToken(rawAccessToken: string): User | null;

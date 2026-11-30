@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { User, Workspace } from "@flowpilot/shared";
 import {
   CheckSquare,
@@ -71,8 +71,52 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileMenuPanelRef = useRef<HTMLDivElement>(null);
 
   const activeNav = NAV_ITEMS.find((item) => item.id === activeView);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const panel = mobileMenuPanelRef.current;
+    const focusables = () =>
+      Array.from(
+        panel?.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ) ?? [],
+      );
+    focusables()[0]?.focus();
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMobileMenuOpen(false);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const currentFocusables = focusables();
+      const first = currentFocusables[0];
+      const last = currentFocusables[currentFocusables.length - 1];
+      if (!first || !last) {
+        event.preventDefault();
+      } else if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      previouslyFocused?.focus();
+    };
+  }, [mobileMenuOpen]);
 
   function handleNavigate(view: AppView) {
     onSelectView(view);
@@ -252,7 +296,10 @@ export function AppShell({
             onClick={() => setMobileMenuOpen(false)}
             aria-hidden="true"
           />
-          <div className="relative z-10 h-full w-72 max-w-[85vw] shadow-2xl">
+          <div
+            ref={mobileMenuPanelRef}
+            className="relative z-10 h-full w-72 max-w-[85vw] shadow-2xl"
+          >
             {sidebarContent}
           </div>
         </div>

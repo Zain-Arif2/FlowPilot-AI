@@ -6,14 +6,16 @@ import { getAuthCookieNames, readConfig } from "../src/config.js";
 import { errorHandler } from "../src/middleware/error.js";
 import { requestContext } from "../src/middleware/request-context.js";
 import { createCsrfProtection } from "../src/middleware/csrf.js";
-import {
-  authCookieOptions,
-  createJwtAuthentication,
-} from "../src/middleware/auth.js";
+import { authCookieOptions, createJwtAuthentication } from "../src/middleware/auth.js";
 import { createWorkspaceAuthorization } from "../src/middleware/workspace.js";
 
 function createSecurityTestApp(
-  verifyAccessToken: (token: string) => { id: string; email: string } | null,
+  verifyAccessToken: (token: string) => {
+    id: string;
+    email: string;
+    firstName: string | null;
+    lastName: string | null;
+  } | null,
   verifyWorkspace: (context: {
     userId: string;
     workspaceId: string;
@@ -76,7 +78,12 @@ describe("API security middleware", () => {
 
   it("returns the same not-found response for a workspace not owned by the user", async () => {
     const app = createSecurityTestApp(
-      () => ({ id: "user-1", email: "u@example.com" }),
+      () => ({
+        id: "user-1",
+        email: "u@example.com",
+        firstName: null,
+        lastName: null,
+      }),
       async () => false,
     );
     const response = await request(app)
@@ -91,7 +98,12 @@ describe("API security middleware", () => {
 
   it("rejects cross-origin cookie-authenticated mutations", async () => {
     const app = createSecurityTestApp(
-      () => ({ id: "user-1", email: "u@example.com" }),
+      () => ({
+        id: "user-1",
+        email: "u@example.com",
+        firstName: null,
+        lastName: null,
+      }),
       async () => true,
     );
     await request(app)

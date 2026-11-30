@@ -8,10 +8,7 @@ import {
 } from "@flowpilot/shared";
 import { getAuthCookieNames, type AppConfig } from "../../config.js";
 import { HttpError } from "../../errors/api-error.js";
-import {
-  authCookieOptions,
-  clearAuthCookieOptions,
-} from "../../middleware/auth.js";
+import { authCookieOptions, clearAuthCookieOptions } from "../../middleware/auth.js";
 import type { AuthService, IssuedAuthTokens } from "../../services/contracts.js";
 import { parseInput } from "../../validation.js";
 import { AccountAlreadyExistsError } from "@flowpilot/db/repositories";
@@ -57,9 +54,8 @@ export function createAuthRouter(
   router.post("/auth/register", async (request, response) => {
     const input = parseInput(RegisterRequestSchema, request.body);
     try {
-      const tokens = await service.register(input);
-      setAuthCookies(response, config, tokens);
-      response.status(201).json(UserSchema.parse(tokens.user));
+      const user = await service.register(input);
+      response.status(201).json(UserSchema.parse(user));
     } catch (error) {
       if (error instanceof AccountAlreadyExistsError) {
         throw new HttpError(
@@ -80,11 +76,7 @@ export function createAuthRouter(
       response.status(200).json(UserSchema.parse(tokens.user));
     } catch (error) {
       if (error instanceof InvalidCredentialsError) {
-        throw new HttpError(
-          401,
-          "UNAUTHENTICATED",
-          "Email or password is incorrect.",
-        );
+        throw new HttpError(401, "UNAUTHENTICATED", "Email or password is incorrect.");
       }
       throw error;
     }

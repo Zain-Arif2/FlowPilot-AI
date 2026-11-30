@@ -37,6 +37,8 @@ const config = {
 const user = {
   id: "00000000-0000-4000-8000-000000000001",
   email: "owner@example.com",
+  firstName: null,
+  lastName: null,
 };
 
 function createTestApp(store: RateLimitStore) {
@@ -48,7 +50,7 @@ function createTestApp(store: RateLimitStore) {
   const app = createApp(config, {
     auth: {
       async register() {
-        return { user, accessToken: "access-jwt", refreshToken: "refresh-jwt" };
+        return user;
       },
       login,
       async refresh() {

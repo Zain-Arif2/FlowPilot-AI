@@ -27,32 +27,49 @@ export type AuthMode = "login" | "register";
 interface AuthPanelProps {
   readonly initialMode?: AuthMode;
   readonly onAuthenticated: (user: User) => void;
+  readonly onRegistered?: () => void;
+  readonly registrationSuccess?: boolean;
   readonly routeLinks?: boolean;
 }
 
 export function AuthPanel({
   initialMode = "login",
   onAuthenticated,
+  onRegistered,
+  registrationSuccess = false,
   routeLinks = false,
 }: AuthPanelProps) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [touched, setTouched] = useState(false);
+  const [registrationComplete, setRegistrationComplete] = useState(false);
 
+  const firstNameInvalid =
+    touched &&
+    mode === "register" &&
+    (!firstName.trim() || firstName.trim().length > 80);
+  const lastNameInvalid =
+    touched && mode === "register" && (!lastName.trim() || lastName.trim().length > 80);
   const emailInvalid =
     touched && (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()));
   const passwordMissing = touched && mode === "login" && password.length === 0;
-  const passwordTooShort =
-    touched && mode === "register" && password.length < 12;
+  const passwordTooShort = touched && mode === "register" && password.length < 12;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setTouched(true);
     if (
+      (mode === "register" &&
+        (!firstName.trim() ||
+          firstName.trim().length > 80 ||
+          !lastName.trim() ||
+          lastName.trim().length > 80)) ||
       !email.trim() ||
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ||
       password.length === 0 ||
@@ -67,9 +84,29 @@ export function AuthPanel({
       const user = await apiRequest(
         mode === "login" ? "/auth/login" : "/auth/register",
         UserSchema,
-        { method: "POST", body: { email: email.trim(), password } },
+        {
+          method: "POST",
+          body:
+            mode === "register"
+              ? {
+                  firstName: firstName.trim(),
+                  lastName: lastName.trim(),
+                  email: email.trim(),
+                  password,
+                }
+              : { email: email.trim(), password },
+        },
       );
-      onAuthenticated(user);
+      if (mode === "register") {
+        setRegistrationComplete(true);
+        if (onRegistered) {
+          onRegistered();
+        } else {
+          setMode("login");
+        }
+      } else {
+        onAuthenticated(user);
+      }
     } catch (error) {
       setErrorMessage(getErrorMessage(error));
     } finally {
@@ -100,9 +137,8 @@ export function AuthPanel({
               Your workflows. Smarter with AI.
             </h1>
             <p className="text-sm leading-relaxed text-[#b5b3c4] xl:text-base">
-              Describe your document automation task in plain English, customize
-              the generated workflow visually, and execute with human-in-the-loop
-              approvals.
+              Describe your document automation task in plain English, customize the
+              generated workflow visually, and execute with human-in-the-loop approvals.
             </p>
           </div>
 
@@ -170,9 +206,7 @@ export function AuthPanel({
 
         <div className="flex items-center gap-2 text-xs text-[#9b99ab]">
           <ShieldCheck className="h-4 w-4 shrink-0 text-[#a58fff]" aria-hidden="true" />
-          <span>
-            Private workspace isolation with HttpOnly cookie authentication.
-          </span>
+          <span>Private workspace isolation with HttpOnly cookie authentication.</span>
         </div>
       </aside>
 
@@ -208,6 +242,62 @@ export function AuthPanel({
             </div>
 
             <form className="space-y-4" onSubmit={submit} noValidate>
+              {mode === "register" ? (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <Label htmlFor="auth-first-name" className="mb-1.5">
+                      First name
+                    </Label>
+                    <Input
+                      id="auth-first-name"
+                      type="text"
+                      autoComplete="given-name"
+                      maxLength={50}
+                      required
+                      value={firstName}
+                      onChange={(event) => setFirstName(event.currentTarget.value)}
+                      aria-invalid={firstNameInvalid}
+                      aria-describedby={
+                        firstNameInvalid ? "auth-first-name-error" : undefined
+                      }
+                    />
+                    {firstNameInvalid ? (
+                      <p
+                        id="auth-first-name-error"
+                        className="mt-1 text-xs text-rose-600"
+                      >
+                        Enter a first name up to 80 characters.
+                      </p>
+                    ) : null}
+                  </div>
+                  <div>
+                    <Label htmlFor="auth-last-name" className="mb-1.5">
+                      Last name
+                    </Label>
+                    <Input
+                      id="auth-last-name"
+                      type="text"
+                      autoComplete="family-name"
+                      maxLength={50}
+                      required
+                      value={lastName}
+                      onChange={(event) => setLastName(event.currentTarget.value)}
+                      aria-invalid={lastNameInvalid}
+                      aria-describedby={
+                        lastNameInvalid ? "auth-last-name-error" : undefined
+                      }
+                    />
+                    {lastNameInvalid ? (
+                      <p
+                        id="auth-last-name-error"
+                        className="mt-1 text-xs text-rose-600"
+                      >
+                        Enter a last name up to 80 characters.
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
               <div>
                 <Label htmlFor="auth-email" className="mb-1.5">
                   Email address
@@ -309,13 +399,16 @@ export function AuthPanel({
                   <span>{errorMessage}</span>
                 </div>
               ) : null}
+              {registrationSuccess || registrationComplete ? (
+                <p
+                  role="status"
+                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800"
+                >
+                  Your account was created. Sign in with your new account.
+                </p>
+              ) : null}
 
-              <Button
-                type="submit"
-                size="lg"
-                className="w-full"
-                disabled={busy}
-              >
+              <Button type="submit" size="lg" className="w-full" disabled={busy}>
                 {busy
                   ? mode === "login"
                     ? "Signing in..."
@@ -323,9 +416,7 @@ export function AuthPanel({
                   : mode === "login"
                     ? "Sign in"
                     : "Create account"}
-                {!busy ? (
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                ) : null}
+                {!busy ? <ArrowRight className="h-4 w-4" aria-hidden="true" /> : null}
               </Button>
             </form>
 
@@ -359,6 +450,7 @@ export function AuthPanel({
                     setMode(mode === "login" ? "register" : "login");
                     setErrorMessage("");
                     setTouched(false);
+                    setRegistrationComplete(false);
                   }}
                   className="font-semibold text-[#6d4aff] hover:text-[#5b3be0]"
                 >

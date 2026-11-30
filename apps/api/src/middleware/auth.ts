@@ -6,6 +6,8 @@ import { HttpError } from "../errors/api-error.js";
 export interface AuthenticatedUser {
   readonly id: string;
   readonly email: string;
+  readonly firstName: string | null;
+  readonly lastName: string | null;
 }
 
 export type AccessTokenVerifier = (

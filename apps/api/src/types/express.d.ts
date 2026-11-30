@@ -6,6 +6,8 @@ declare global {
       authUser?: {
         readonly id: string;
         readonly email: string;
+        readonly firstName: string | null;
+        readonly lastName: string | null;
       };
       workspaceContext?: {
         readonly userId: string;

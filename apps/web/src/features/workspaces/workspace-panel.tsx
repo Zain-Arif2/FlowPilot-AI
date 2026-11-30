@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   WorkspaceListSchema,
   WorkspaceSchema,
@@ -53,6 +53,9 @@ export function WorkspacePanel({
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [newWorkspaceName, setNewWorkspaceName] = useState("");
   const [creatingWorkspace, setCreatingWorkspace] = useState(false);
+  const closeCreateDialog = useCallback(() => {
+    setCreateDialogOpen(false);
+  }, []);
 
   const selectedWorkspace =
     workspaces.find((workspace) => workspace.id === selectedId) ?? null;
@@ -325,7 +328,7 @@ export function WorkspacePanel({
 
       <Dialog
         open={createDialogOpen}
-        onClose={() => setCreateDialogOpen(false)}
+        onClose={closeCreateDialog}
         title="Create workspace"
         description="Organize your documents, workflows, and reports in a private workspace."
       >
@@ -350,7 +353,7 @@ export function WorkspacePanel({
             <Button
               type="button"
               variant="outline"
-              onClick={() => setCreateDialogOpen(false)}
+              onClick={closeCreateDialog}
               disabled={creatingWorkspace}
             >
               Cancel

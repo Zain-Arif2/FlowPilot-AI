@@ -7,7 +7,6 @@ import {
   InvalidCredentialsError,
 } from "../src/modules/auth/service.js";
 import {
-  hashRefreshToken,
   signJwt,
   verifyAccessJwt,
   verifyRefreshJwt,
@@ -17,6 +16,8 @@ import type { PasswordHasher } from "../src/modules/auth/password.js";
 const user = {
   id: "00000000-0000-4000-8000-000000000001",
   email: "person@example.com",
+  firstName: "Person",
+  lastName: "Example",
 };
 
 const jwtConfig = {
@@ -28,10 +29,27 @@ const jwtConfig = {
   refreshTtlSeconds: 604_800,
 };
 
-function createHarness() {
+function createHarness(
+  profile: { readonly firstName: string | null; readonly lastName: string | null } = {
+    firstName: user.firstName,
+    lastName: user.lastName,
+  },
+) {
   let currentTime = new Date("2026-11-24T00:00:00.000Z");
-  const users: Array<{ id: string; email: string; passwordHash: string }> = [
-    { id: user.id, email: user.email, passwordHash: "stored-password-hash" },
+  const users: Array<{
+    id: string;
+    email: string;
+    firstName: string | null;
+    lastName: string | null;
+    passwordHash: string;
+  }> = [
+    {
+      id: user.id,
+      email: user.email,
+      firstName: profile.firstName,
+      lastName: profile.lastName,
+      passwordHash: "stored-password-hash",
+    },
   ];
   const refreshTokens: Array<{
     id: string;
@@ -45,19 +63,6 @@ function createHarness() {
   const transactionOptions: Array<{ timeout?: number }> = [];
 
   const tx = {
-    user: {
-      async create(args: {
-        data: { id?: string; email: string; passwordHash: string };
-      }) {
-        const created = {
-          id: args.data.id ?? randomUUID(),
-          email: args.data.email,
-          passwordHash: args.data.passwordHash,
-        };
-        users.push(created);
-        return { id: created.id, email: created.email };
-      },
-    },
     refreshToken: {
       async create(args: {
         data: {
@@ -85,7 +90,12 @@ function createHarness() {
         if (!owner) return null;
         return {
           ...record,
-          user: { id: owner.id, email: owner.email },
+          user: {
+            id: owner.id,
+            email: owner.email,
+            firstName: owner.firstName,
+            lastName: owner.lastName,
+          },
         };
       },
       async updateMany(args: {
@@ -122,6 +132,30 @@ function createHarness() {
       return fn(tx);
     },
     user: {
+      async create(args: {
+        data: {
+          id?: string;
+          firstName: string;
+          lastName: string;
+          email: string;
+          passwordHash: string;
+        };
+      }) {
+        const created = {
+          id: args.data.id ?? randomUUID(),
+          email: args.data.email,
+          firstName: args.data.firstName,
+          lastName: args.data.lastName,
+          passwordHash: args.data.passwordHash,
+        };
+        users.push(created);
+        return {
+          id: created.id,
+          email: created.email,
+          firstName: created.firstName,
+          lastName: created.lastName,
+        };
+      },
       async findUnique(args: { where: { email: string } }) {
         return users.find((item) => item.email === args.where.email) ?? null;
       },
@@ -131,11 +165,10 @@ function createHarness() {
 
   const passwordHasher: PasswordHasher = {
     hash: vi.fn(async (password) => `hashed:${password}`),
-    verify: vi.fn(
-      async (password, passwordHash) =>
-        passwordHash === "stored-password-hash"
-          ? password === "correct horse battery"
-          : passwordHash === `hashed:${password}`,
+    verify: vi.fn(async (password, passwordHash) =>
+      passwordHash === "stored-password-hash"
+        ? password === "correct horse battery"
+        : passwordHash === `hashed:${password}`,
     ),
   };
 
@@ -158,42 +191,75 @@ function createHarness() {
 }
 
 describe("JWT authentication service", () => {
-  it("registers a user, issues access and refresh JWTs, and stores only the refresh token hash", async () => {
+  it("registers a named user without creating a session", async () => {
     const harness = createHarness();
     const result = await harness.service.register({
+      firstName: " New ",
+      lastName: " User ",
       email: "NewUser@Example.com",
       password: "correct horse battery",
     });
 
-    expect(result.user.email).toBe("newuser@example.com");
-    expect(harness.refreshTokens).toHaveLength(1);
-    expect(harness.refreshTokens[0]?.tokenHash).toBe(
-      hashRefreshToken(result.refreshToken),
-    );
-    expect(harness.refreshTokens[0]?.tokenHash).not.toBe(result.refreshToken);
+    expect(result).toEqual({
+      id: expect.any(String),
+      firstName: "New",
+      lastName: "User",
+      email: "newuser@example.com",
+    });
+    expect(harness.refreshTokens).toHaveLength(0);
+  });
 
-    const accessClaims = verifyAccessJwt(result.accessToken, {
+  it("keeps profile names out of access claims while returning them from login", async () => {
+    const harness = createHarness();
+    const issued = await harness.service.login({
+      email: user.email,
+      password: "correct horse battery",
+    });
+    const accessClaims = verifyAccessJwt(issued.accessToken, {
       secret: jwtConfig.accessSecret,
       issuer: jwtConfig.issuer,
       audience: jwtConfig.audience,
       now: new Date("2026-11-24T00:00:00.000Z"),
     });
     expect(accessClaims).toMatchObject({
-      sub: result.user.id,
-      email: "newuser@example.com",
+      sub: issued.user.id,
+      email: user.email,
       token_type: "access",
     });
+    expect(accessClaims).not.toHaveProperty("firstName");
+    expect(accessClaims).not.toHaveProperty("lastName");
+    expect(issued.user).toMatchObject({
+      firstName: user.firstName,
+      lastName: user.lastName,
+    });
 
-    const refreshClaims = verifyRefreshJwt(result.refreshToken, {
+    const refreshClaims = verifyRefreshJwt(issued.refreshToken, {
       secret: jwtConfig.refreshSecret,
       issuer: jwtConfig.issuer,
       audience: jwtConfig.audience,
       now: new Date("2026-11-24T00:00:00.000Z"),
     });
     expect(refreshClaims).toMatchObject({
-      sub: result.user.id,
+      sub: issued.user.id,
       token_type: "refresh",
       familyId: harness.refreshTokens[0]?.familyId,
+    });
+  });
+
+  it("allows legacy accounts without stored names to log in", async () => {
+    const harness = createHarness({ firstName: null, lastName: null });
+    const issued = await harness.service.login({
+      email: user.email,
+      password: "correct horse battery",
+    });
+
+    expect(issued.user.firstName).toBeNull();
+    expect(issued.user.lastName).toBeNull();
+    expect(harness.service.verifyAccessToken(issued.accessToken)).toMatchObject({
+      id: user.id,
+      email: user.email,
+      firstName: null,
+      lastName: null,
     });
   });
 
@@ -204,7 +270,11 @@ describe("JWT authentication service", () => {
       password: "correct horse battery",
     });
 
-    expect(harness.service.verifyAccessToken(issued.accessToken)).toEqual(user);
+    expect(harness.service.verifyAccessToken(issued.accessToken)).toEqual({
+      ...user,
+      firstName: null,
+      lastName: null,
+    });
     expect(harness.service.verifyAccessToken(issued.refreshToken)).toBeNull();
     expect(harness.service.verifyAccessToken(`${issued.accessToken}tamper`)).toBeNull();
 
@@ -216,9 +286,7 @@ describe("JWT authentication service", () => {
         email: user.email,
         jti: randomUUID(),
         iat: Math.floor(new Date("2026-11-24T00:00:00.000Z").getTime() / 1_000),
-        exp:
-          Math.floor(new Date("2026-11-24T00:00:00.000Z").getTime() / 1_000) +
-          900,
+        exp: Math.floor(new Date("2026-11-24T00:00:00.000Z").getTime() / 1_000) + 900,
         token_type: "access",
       },
       jwtConfig.accessSecret,
@@ -243,17 +311,13 @@ describe("JWT authentication service", () => {
     expect(rotated?.refreshToken).not.toBe(initial.refreshToken);
     expect(harness.refreshTokens).toHaveLength(2);
     expect(harness.refreshTokens[0]?.revokedAt).not.toBeNull();
-    expect(harness.refreshTokens[0]?.replacedBy).toBe(
-      harness.refreshTokens[1]?.id,
-    );
+    expect(harness.refreshTokens[0]?.replacedBy).toBe(harness.refreshTokens[1]?.id);
 
     // Replaying the already-rotated initial refresh token triggers reuse detection.
     const replay = await harness.service.refresh(initial.refreshToken);
     expect(replay).toBeNull();
     // Entire family is now revoked, so even the latest rotated token is rejected.
-    expect(
-      await harness.service.refresh(rotated?.refreshToken ?? ""),
-    ).toBeNull();
+    expect(await harness.service.refresh(rotated?.refreshToken ?? "")).toBeNull();
   });
 
   it("revokes the refresh token family on logout and rejects expired refresh tokens", async () => {

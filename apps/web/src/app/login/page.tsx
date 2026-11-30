@@ -10,8 +10,12 @@ import { Skeleton } from "../../components/ui/skeleton.js";
 export default function LoginPage() {
   const router = useRouter();
   const [checking, setChecking] = useState(true);
+  const [registrationSuccess, setRegistrationSuccess] = useState(false);
 
   useEffect(() => {
+    setRegistrationSuccess(
+      new URLSearchParams(window.location.search).get("registered") === "1",
+    );
     let active = true;
     apiRequest("/auth/me", UserSchema)
       .then(() => {
@@ -44,6 +48,7 @@ export default function LoginPage() {
       initialMode="login"
       routeLinks
       onAuthenticated={() => router.replace("/app")}
+      registrationSuccess={registrationSuccess}
     />
   );
 }

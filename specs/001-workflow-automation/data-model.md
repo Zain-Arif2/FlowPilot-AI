@@ -23,8 +23,8 @@
 | Field | Type | Constraints / purpose |
 |---|---|---|
 | `id` | UUID | Primary key |
-| `firstName` | text? | Nullable only for legacy accounts; required for new registrations; trimmed, 1–80 characters |
-| `lastName` | text? | Nullable only for legacy accounts; required for new registrations; trimmed, 1–80 characters |
+| `firstName` | text? | Nullable only for legacy accounts; required for new registrations; trimmed, 1–50 characters; Unicode names are accepted |
+| `lastName` | text? | Nullable only for legacy accounts; required for new registrations; trimmed, 1–50 characters; Unicode names are accepted |
 | `email` | text | Required, normalized to lowercase, unique |
 | `passwordHash` | text | Argon2id hash; never return in API responses |
 | `createdAt`, `updatedAt` | timestamptz | Audit timestamps |

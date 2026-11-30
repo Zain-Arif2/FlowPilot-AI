@@ -44,6 +44,7 @@ export default function SignupPage() {
       initialMode="register"
       routeLinks
       onAuthenticated={() => router.replace("/app")}
+      onRegistered={() => router.replace("/login?registered=1")}
     />
   );
 }

@@ -10,8 +10,12 @@ export const EmailSchema = z
   .max(254)
   .transform((value) => value.toLowerCase());
 
+export const PersonNameSchema = z.string().trim().min(1).max(50);
+
 export const RegisterRequestSchema = z
   .object({
+    firstName: PersonNameSchema,
+    lastName: PersonNameSchema,
     email: EmailSchema,
     password: z.string().min(12).max(128),
   })
@@ -28,6 +32,8 @@ export const UserSchema = z
   .object({
     id: UuidSchema,
     email: z.string().email(),
+    firstName: PersonNameSchema.nullable(),
+    lastName: PersonNameSchema.nullable(),
   })
   .strict();
 

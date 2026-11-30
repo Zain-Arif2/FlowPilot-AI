@@ -30,6 +30,8 @@ describe("web API client JWT refresh handling", () => {
           JSON.stringify({
             id: "00000000-0000-4000-8000-000000000001",
             email: "owner@example.com",
+            firstName: null,
+            lastName: null,
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
@@ -40,6 +42,8 @@ describe("web API client JWT refresh handling", () => {
           JSON.stringify({
             id: "00000000-0000-4000-8000-000000000001",
             email: "owner@example.com",
+            firstName: null,
+            lastName: null,
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
@@ -69,6 +73,8 @@ describe("web API client JWT refresh handling", () => {
           JSON.stringify({
             id: "00000000-0000-4000-8000-000000000001",
             email: "owner@example.com",
+            firstName: null,
+            lastName: null,
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
@@ -89,6 +95,8 @@ describe("web API client JWT refresh handling", () => {
         JSON.stringify({
           id: "00000000-0000-4000-8000-000000000001",
           email: "owner@example.com",
+          firstName: null,
+          lastName: null,
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       );

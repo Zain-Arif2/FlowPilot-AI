@@ -12,7 +12,12 @@ export interface NewRefreshToken {
 export type RotateRefreshTokenResult =
   | {
       readonly kind: "rotated";
-      readonly user: { readonly id: string; readonly email: string };
+      readonly user: {
+        readonly id: string;
+        readonly email: string;
+        readonly firstName: string | null;
+        readonly lastName: string | null;
+      };
       readonly familyId: string;
     }
   | { readonly kind: "invalid" }
@@ -28,32 +33,23 @@ export class AccountAlreadyExistsError extends Error {
 
 export function createAuthRepository(client: PrismaClient) {
   return {
-    async createUserWithRefreshToken(input: {
+    async createUser(input: {
       readonly userId?: string;
+      readonly firstName: string;
+      readonly lastName: string;
       readonly email: string;
       readonly passwordHash: string;
-      readonly refreshToken: NewRefreshToken;
     }) {
       try {
-        return await client.$transaction(async (transaction) => {
-          const user = await transaction.user.create({
-            data: {
-              ...(input.userId ? { id: input.userId } : {}),
-              email: input.email,
-              passwordHash: input.passwordHash,
-            },
-            select: { id: true, email: true },
-          });
-          await transaction.refreshToken.create({
-            data: {
-              id: input.refreshToken.id,
-              userId: user.id,
-              familyId: input.refreshToken.familyId,
-              tokenHash: input.refreshToken.tokenHash,
-              expiresAt: input.refreshToken.expiresAt,
-            },
-          });
-          return user;
+        return await client.user.create({
+          data: {
+            ...(input.userId ? { id: input.userId } : {}),
+            firstName: input.firstName,
+            lastName: input.lastName,
+            email: input.email,
+            passwordHash: input.passwordHash,
+          },
+          select: { id: true, email: true, firstName: true, lastName: true },
         });
       } catch (error) {
         if (
@@ -69,7 +65,13 @@ export function createAuthRepository(client: PrismaClient) {
     async findUserByEmail(email: string) {
       return client.user.findUnique({
         where: { email },
-        select: { id: true, email: true, passwordHash: true },
+        select: {
+          id: true,
+          email: true,
+          passwordHash: true,
+          firstName: true,
+          lastName: true,
+        },
       });
     },
 
@@ -108,7 +110,14 @@ export function createAuthRepository(client: PrismaClient) {
               expiresAt: true,
               revokedAt: true,
               replacedBy: true,
-              user: { select: { id: true, email: true } },
+              user: {
+                select: {
+                  id: true,
+                  email: true,
+                  firstName: true,
+                  lastName: true,
+                },
+              },
             },
           });
           if (!existing) {

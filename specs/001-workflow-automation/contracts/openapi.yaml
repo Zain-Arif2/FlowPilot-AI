@@ -1142,11 +1142,11 @@ components:
         firstName:
           type: string
           minLength: 1
-          maxLength: 80
+          maxLength: 50
         lastName:
           type: string
           minLength: 1
-          maxLength: 80
+          maxLength: 50
         email:
           type: string
           format: email
@@ -1173,11 +1173,11 @@ components:
           format: uuid
         firstName:
           type: [string, 'null']
-          maxLength: 80
+          maxLength: 50
           description: Null only for legacy accounts that have not provided a name.
         lastName:
           type: [string, 'null']
-          maxLength: 80
+          maxLength: 50
           description: Null only for legacy accounts that have not provided a name.
         email:
           type: string

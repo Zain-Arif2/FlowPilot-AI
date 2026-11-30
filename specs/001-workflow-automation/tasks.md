@@ -246,15 +246,15 @@
 
 ### Tests for Phase A
 
-- [ ] T119 [P] [US1] Add API contract tests for required registration names, no auth-cookie issuance, and profile-name response in `apps/api/tests/auth-workspaces.contract.test.ts`
-- [ ] T120 [P] [US1] Add browser tests for successful registration navigating to login without an authenticated session in `apps/web/tests/auth-registration.test.tsx`, and workspace-dialog typing without focus/caret movement plus focus restoration in `apps/web/tests/workspace-focus.test.tsx`
+- [X] T119 [P] [US1] Add API contract tests for required registration names, no auth-cookie issuance, and profile-name response in `apps/api/tests/auth-workspaces.contract.test.ts`
+- [X] T120 [P] [US1] Add browser tests for successful registration navigating to login without an authenticated session in `apps/web/tests/auth-registration.test.tsx`, and workspace-dialog typing without focus/caret movement plus focus restoration in `apps/web/tests/workspace-focus.test.tsx`
 
 ### Implementation for Phase A
 
-- [ ] T121 [P] [US1] Define shared first/last-name validation and registration/profile response schemas in `packages/shared/src/schemas/common.ts`, citing [data-model.md](./data-model.md): `User.firstName` and `User.lastName`
-- [ ] T122 [US1] Add nullable legacy-compatible `User.firstName` and `User.lastName` columns to `packages/db/prisma/schema.prisma` and create an additive migration under `packages/db/prisma/migrations/`; show complete SQL and wait for explicit approval before applying it to the shared database, citing [data-model.md](./data-model.md): `User.firstName` and `User.lastName`
-- [ ] T123 [US1] Persist registration names, return the created profile without issuing session cookies, and navigate successful registration to login in `apps/api/src/modules/auth/service.ts`, `apps/api/src/modules/auth/routes.ts`, and `apps/web/src/features/auth/auth-panel.tsx`
-- [ ] T124 [US1] Stabilize the create-workspace dialog close callback so the focus-management effect does not clean up and refocus during parent rerenders in `apps/web/src/features/workspaces/workspace-panel.tsx`; preserve focus restoration on close
+- [X] T121 [P] [US1] Define shared first/last-name validation and registration/profile response schemas in `packages/shared/src/schemas/common.ts`, citing [data-model.md](./data-model.md): `User.firstName` and `User.lastName`
+- [X] T122 [US1] Add nullable legacy-compatible `User.firstName` and `User.lastName` columns to `packages/db/prisma/schema.prisma` and create an additive migration under `packages/db/prisma/migrations/`; show complete SQL and wait for explicit approval before applying it to the shared database, citing [data-model.md](./data-model.md): `User.firstName` and `User.lastName`
+- [X] T123 [US1] Persist registration names, return the created profile without issuing session cookies, and navigate successful registration to login in `apps/api/src/modules/auth/service.ts`, `apps/api/src/modules/auth/routes.ts`, and `apps/web/src/features/auth/auth-panel.tsx`
+- [X] T124 [US1] Stabilize the create-workspace dialog close callback so the focus-management effect does not clean up and refocus during parent rerenders in `apps/web/src/features/workspaces/workspace-panel.tsx`; preserve focus restoration on close
 
 **Phase A acceptance**: T119–T124 pass; registration never auto-authenticates, login works with the new profile, and workspace-name focus/caret remain stable while typing.
 

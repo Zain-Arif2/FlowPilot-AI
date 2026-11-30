@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { DocumentRepository } from "@flowpilot/db/repositories";
 import {
   WorkflowProposalSchema,
@@ -181,7 +182,11 @@ const WorkflowProposalJsonSchema: Record<string, unknown> = {
         },
       },
     },
-    warnings: { type: "array", maxItems: 20, items: { type: "string", maxLength: 500 } },
+    warnings: {
+      type: "array",
+      maxItems: 20,
+      items: { type: "string", maxLength: 500 },
+    },
   },
 };
 
@@ -190,7 +195,7 @@ const SYSTEM_PROMPT = [
   "Never output code, arbitrary tools, external URLs, credentials, or extra fields.",
   "For document workflows, start with exactly one extract_document step, then analyze_document, then create_report or replace_report. Never duplicate extract_document.",
   "Use condition only when the user requests branching, and place it after analyze_document. Each condition must have exactly one true and one false outgoing edge; each branch must continue from its own target.",
-  "Example for a document summary: {\"definition\":{\"version\":1,\"nodes\":[{\"id\":\"extract\",\"position\":{\"x\":0,\"y\":0},\"kind\":\"extract_document\",\"config\":{}},{\"id\":\"analyze\",\"position\":{\"x\":0,\"y\":100},\"kind\":\"analyze_document\",\"config\":{\"sections\":[\"summary\",\"dates\",\"action_items\"]}},{\"id\":\"report\",\"position\":{\"x\":0,\"y\":200},\"kind\":\"create_report\",\"config\":{\"title\":\"Document summary\"}}],\"edges\":[{\"id\":\"extract-analyze\",\"source\":\"extract\",\"target\":\"analyze\"},{\"id\":\"analyze-report\",\"source\":\"analyze\",\"target\":\"report\"}]},\"warnings\":[]}.",
+  'Example for a document summary: {"definition":{"version":1,"nodes":[{"id":"extract","position":{"x":0,"y":0},"kind":"extract_document","config":{}},{"id":"analyze","position":{"x":0,"y":100},"kind":"analyze_document","config":{"sections":["summary","dates","action_items"]}},{"id":"report","position":{"x":0,"y":200},"kind":"create_report","config":{"title":"Document summary"}}],"edges":[{"id":"extract-analyze","source":"extract","target":"analyze"},{"id":"analyze-report","source":"analyze","target":"report"}]},"warnings":[]}.',
   "Use unique node and edge IDs, exactly one root, reachable nodes, and no cycles.",
   "Do not include document contents in the workflow.",
 ].join(" ");
@@ -315,6 +320,7 @@ function providerError(error: OpenRouterError): HttpError {
 export function createWorkflowProposalService(
   client: WorkflowProposalClient,
   documents: Pick<DocumentRepository, "findById">,
+  beforeRequestForProposal?: (proposalId: string) => () => Promise<void>,
 ) {
   return {
     async propose(
@@ -330,11 +336,16 @@ export function createWorkflowProposalService(
         );
         if (!document) throw new HttpError(404, "NOT_FOUND", "Document was not found.");
         if (document.status !== "ready") {
-          throw new HttpError(409, "CONFLICT", "The document is not ready for a workflow.");
+          throw new HttpError(
+            409,
+            "CONFLICT",
+            "The document is not ready for a workflow.",
+          );
         }
       }
 
       let repairContext = "";
+      const beforeRequest = beforeRequestForProposal?.(randomUUID());
       for (let attempt = 0; attempt < 2; attempt += 1) {
         let proposal: WorkflowProposal;
         try {
@@ -352,6 +363,7 @@ export function createWorkflowProposalService(
             ]
               .filter(Boolean)
               .join("\n\n"),
+            ...(beforeRequest ? { beforeRequest } : {}),
             onDataCollectionFallback: () => {
               usedDataCollectionFallback = true;
             },
@@ -417,6 +429,4 @@ export function createWorkflowProposalService(
   };
 }
 
-export type WorkflowProposalService = ReturnType<
-  typeof createWorkflowProposalService
->;
+export type WorkflowProposalService = ReturnType<typeof createWorkflowProposalService>;

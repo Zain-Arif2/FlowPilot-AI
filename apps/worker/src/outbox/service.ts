@@ -16,6 +16,7 @@ export const OutboxEventTypeSchema = z.enum([
   "execution.artifact.cleanup",
   "document.validate",
   "object.delete",
+  "agent.start",
 ]);
 
 export const OutboxPayloadSchema = z

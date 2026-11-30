@@ -186,12 +186,13 @@ and `attemptCount`. Enforce a unique event key for deduplication. It contains no
 workspace content. A dispatcher publishes pending events to BullMQ and marks
 them published; duplicate delivery is safe.
 
-## Planned Additive Entities
+## Additive Entities for Phases B–D
 
-The following entities are target design for Phases B–D, not claims about the
-current Prisma schema. Definitions are code-owned; each migration is additive,
-and its complete SQL must be shown and explicitly approved before application
-to the shared database.
+Agent execution/task entities are now represented in the Prisma schema and
+application code. Their additive migration has not been applied. Phase C/D
+entities remain planned. Agent definitions are code-owned; each migration is
+additive, and its complete SQL must be shown and explicitly approved before
+application to the shared database.
 
 ### AgentDefinition (code registry)
 
@@ -213,6 +214,7 @@ document content, outputs, or credentials.
 | `plan` | JSONB | Validated plan snapshot containing registered agent IDs and dependencies only |
 | `status` | enum | `queued`, `running`, `succeeded`, `partial`, `failed`, `cancelled` |
 | `errorCode` | text? | Sanitized execution-level error |
+| `aiCallCount` | integer | 0–5 provider HTTP requests reserved for this execution |
 | `createdAt`, `updatedAt` | timestamptz | Execution timing |
 
 ### AgentTask (durable handoff)
@@ -235,6 +237,8 @@ share the same workspace and execution; reject self-dependencies and cycles.
 Persist task dependencies separately rather than accepting model-provided SQL
 or executable expressions. The existing PostgreSQL outbox and BullMQ
 infrastructure carry identifier-only jobs; Redis remains delivery, not state.
+An accepted plan has at most four tasks and three dependency levels; one task
+is reserved for Reporting so incomplete or failed work is summarized.
 
 ### WorkspaceMember and WorkspaceInvite
 

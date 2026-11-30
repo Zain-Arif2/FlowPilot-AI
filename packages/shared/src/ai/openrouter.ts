@@ -16,6 +16,7 @@ export interface StructuredRequest<T> {
   readonly systemPrompt: string;
   readonly userPrompt: string;
   readonly validator: z.ZodType<T>;
+  readonly beforeRequest?: () => Promise<void>;
   readonly onDataCollectionFallback?: () => void;
 }
 
@@ -59,8 +60,7 @@ export function assertOpenRouterPrivacySettings(input: {
   readonly allowDataCollectionFallback?: boolean | undefined;
   readonly nodeEnv?: string | undefined;
 }): void {
-  const allowDataCollectionFallback =
-    input.allowDataCollectionFallback ?? false;
+  const allowDataCollectionFallback = input.allowDataCollectionFallback ?? false;
   if (
     (input.allowNonZdr || allowDataCollectionFallback) &&
     input.nodeEnv === "production"
@@ -84,6 +84,12 @@ export function assertOpenRouterPrivacySettings(input: {
   }
 }
 
+export function assertFreeOpenRouterModel(model: string): void {
+  if (!model.endsWith(":free")) {
+    throw new Error("OPENROUTER_MODEL must select a free model ending in :free.");
+  }
+}
+
 const MAX_RATE_LIMIT_RETRIES = 1;
 const MAX_RATE_LIMIT_RETRY_DELAY_MS = 1_000;
 const DEFAULT_RATE_LIMIT_RETRY_DELAY_MS = 200;
@@ -96,7 +102,11 @@ function boundedRetryDelay(response: Response): number | null {
   const delayMs = Number.isFinite(seconds)
     ? seconds * 1_000
     : Date.parse(retryAfter) - Date.now();
-  if (!Number.isFinite(delayMs) || delayMs < 0 || delayMs > MAX_RATE_LIMIT_RETRY_DELAY_MS) {
+  if (
+    !Number.isFinite(delayMs) ||
+    delayMs < 0 ||
+    delayMs > MAX_RATE_LIMIT_RETRY_DELAY_MS
+  ) {
     return null;
   }
   return delayMs;
@@ -179,6 +189,7 @@ export function createOpenRouterAdapter(
         let dataCollection: "deny" | "allow" = "deny";
         let rateLimitRetries = 0;
         while (true) {
+          await request.beforeRequest?.();
           const response = await fetcher(endpoint, {
             method: "POST",
             headers: {

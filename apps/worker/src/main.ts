@@ -4,8 +4,10 @@ import {
   createExecutionArtifactRepository,
   createReportRepository,
   createWorkspaceRepository,
+  createAgentRepository,
 } from "@flowpilot/db/repositories";
 import {
+  assertFreeOpenRouterModel,
   assertOpenRouterPrivacySettings,
   createOpenRouterAdapter,
   parseOpenRouterAllowNonZdr,
@@ -20,6 +22,7 @@ import { createWorkflowExecutionProcessor } from "./processors/workflow.processo
 import { createOutboxProcessor } from "./outbox/processor.js";
 import { dispatchPendingOutboxEvents } from "./outbox/service.js";
 import {
+  createAgentWorker,
   createCleanupWorker,
   createDocumentWorker,
   createOutboxWorker,
@@ -27,6 +30,10 @@ import {
   createWorkflowWorker,
 } from "./queue/runtime.js";
 import { workerLogger } from "./logger.js";
+import { AGENT_REGISTRY } from "./agents/registry.js";
+import { createAgentToolRegistry } from "./agents/tools/registry.js";
+import { createOpenRouterQuota } from "./agents/quota.js";
+import { createAgentOrchestrator } from "./agents/orchestrator.js";
 
 export async function startWorkerFoundation(): Promise<void> {
   const required = (name: string): string => {
@@ -40,9 +47,7 @@ export async function startWorkerFoundation(): Promise<void> {
     apiKey: required("CLOUDINARY_API_KEY"),
     apiSecret: required("CLOUDINARY_API_SECRET"),
   };
-  const documentMaxBytes = Number(
-    process.env.DOCUMENT_MAX_BYTES ?? DOCUMENT_MAX_BYTES,
-  );
+  const documentMaxBytes = Number(process.env.DOCUMENT_MAX_BYTES ?? DOCUMENT_MAX_BYTES);
   if (
     !Number.isInteger(documentMaxBytes) ||
     documentMaxBytes < 1 ||
@@ -73,9 +78,8 @@ export async function startWorkerFoundation(): Promise<void> {
     throw new Error("OPENROUTER_TIMEOUT_MS must be an integer from 1000 to 120000.");
   }
   const openRouterModel = required("OPENROUTER_MODEL");
-  const allowNonZdr = parseOpenRouterAllowNonZdr(
-    process.env.OPENROUTER_ALLOW_NON_ZDR,
-  );
+  assertFreeOpenRouterModel(openRouterModel);
+  const allowNonZdr = parseOpenRouterAllowNonZdr(process.env.OPENROUTER_ALLOW_NON_ZDR);
   const allowDataCollectionFallback = parseOpenRouterAllowNonZdr(
     process.env.OPENROUTER_ALLOW_DATA_COLLECTION,
     "OPENROUTER_ALLOW_DATA_COLLECTION",
@@ -130,6 +134,7 @@ export async function startWorkerFoundation(): Promise<void> {
   const documents = createDocumentRepository(prisma);
   const executions = createExecutionRepository(prisma);
   const artifacts = createExecutionArtifactRepository(prisma);
+  const openRouterApiKey = required("OPENROUTER_API_KEY");
   workerLogger.info(
     { model: openRouterModel },
     "OpenRouter model configured for document analysis",
@@ -140,6 +145,7 @@ export async function startWorkerFoundation(): Promise<void> {
       "Development-only OpenRouter data collection fallback is enabled",
     );
   }
+  const workflowAiQuota = createOpenRouterQuota(runtime.connection, openRouterApiKey);
   const workflowProcessor = createWorkflowExecutionProcessor({
     executions,
     documents,
@@ -147,7 +153,7 @@ export async function startWorkerFoundation(): Promise<void> {
     workspaces: createWorkspaceRepository(prisma),
     storage,
     analysisClient: createOpenRouterAdapter({
-      apiKey: required("OPENROUTER_API_KEY"),
+      apiKey: openRouterApiKey,
       model: openRouterModel,
       timeoutMs: openRouterTimeoutMs,
       allowNonZdr,
@@ -158,6 +164,32 @@ export async function startWorkerFoundation(): Promise<void> {
           "Development-only OpenRouter data collection fallback used",
         ),
     }),
+    beforeAiRequest: (executionId) => workflowAiQuota.reserve(executionId),
+  });
+  const agentModel = createOpenRouterAdapter({
+    apiKey: openRouterApiKey,
+    model: openRouterModel,
+    timeoutMs: openRouterTimeoutMs,
+    allowNonZdr,
+    allowDataCollectionFallback,
+    onDataCollectionFallback: () =>
+      workerLogger.warn(
+        { model: openRouterModel, dataCollection: "allow" },
+        "Development-only OpenRouter data collection fallback used",
+      ),
+  });
+  const agentRepository = createAgentRepository(prisma);
+  const agentTools = createAgentToolRegistry(async () => ({
+    available: false,
+    reason: "No approved knowledge search is configured.",
+    results: [],
+  }));
+  const agentOrchestrator = createAgentOrchestrator({
+    repository: agentRepository,
+    model: agentModel,
+    agents: AGENT_REGISTRY,
+    tools: agentTools,
+    quota: createOpenRouterQuota(runtime.connection, openRouterApiKey),
   });
   const outboxWorker = createOutboxWorker(
     runtime.connection,
@@ -174,6 +206,9 @@ export async function startWorkerFoundation(): Promise<void> {
   const workflowWorker = createWorkflowWorker(runtime.connection, (job) =>
     workflowProcessor(job),
   );
+  const agentWorker = createAgentWorker(runtime.connection, (job) =>
+    agentOrchestrator.process(job),
+  );
 
   const handleWorkerError = (error: Error): void => {
     workerLogger.error(
@@ -185,7 +220,8 @@ export async function startWorkerFoundation(): Promise<void> {
   workflowWorker.on("error", handleWorkerError);
   documentWorker.on("error", handleWorkerError);
   cleanupWorker.on("error", handleWorkerError);
-  workerLogger.info({}, "Workflow, document, and cleanup workers connected");
+  agentWorker.on("error", handleWorkerError);
+  workerLogger.info({}, "Workflow, document, cleanup, and agent workers connected");
 
   let dispatching = false;
   const dispatch = async (): Promise<void> => {
@@ -215,6 +251,7 @@ export async function startWorkerFoundation(): Promise<void> {
         workflowWorker.close(),
         documentWorker.close(),
         cleanupWorker.close(),
+        agentWorker.close(),
       ]);
       await runtime.close();
       await prisma.$disconnect();

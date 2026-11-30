@@ -1,10 +1,10 @@
 # Quickstart & Validation Guide
 
 This guide covers the existing FlowPilot AI baseline and the ordered A–D
-roadmap. The repository already contains the web app, API, worker, workflow
-builder, approvals, and execution history. Multi-agent orchestration, the
-support dashboard, and team roles are planned work and MUST NOT be treated as
-implemented until their phase tasks and tests pass.
+roadmap. The repository contains the web app, API, worker, workflow builder,
+approvals, execution history, Phase A registration/focus fixes, and the Phase B
+agent foundation. The support dashboard and team roles remain planned work and
+MUST NOT be treated as implemented until their phase tasks and tests pass.
 
 ## Prerequisites
 
@@ -91,20 +91,23 @@ before changing from direct connections to pooled connections.
 
 ## Automated Checks
 
-The package-manager migration was validated in this checkout with:
+The Phase B checkout was validated with:
 
 ```text
 pnpm install --frozen-lockfile
 pnpm run db:generate
 pnpm run lint
-pnpm test                      # 37 files, 143 tests passed; 1 live test skipped
+pnpm test                      # 47 files: 46 passed, 1 skipped; 173 tests passed, 1 skipped
 pnpm run build                 # all workspaces
-pnpm run typecheck             # all workspaces
+pnpm run typecheck             # all workspaces; run after build
 ```
 
-These checks validate the package-manager migration and existing code, not the
-unimplemented A–D roadmap. The live OpenRouter test was skipped; no live
-provider compatibility is claimed.
+The suite includes mocked Phase B orchestration, tool, quota, API, and
+repository-isolation tests. The opt-in live OpenRouter test was skipped; no live
+provider compatibility is claimed. The disposable PostgreSQL/RLS and
+Redis-backed Phase B integration tests are present but were not run because no
+isolated services were configured and the additive agent migration remains
+unapplied.
 
 The API contract YAML parsed successfully as OpenAPI 3.1.0. Redocly lint passed
 with two non-blocking warnings: the API info section has no license field, and

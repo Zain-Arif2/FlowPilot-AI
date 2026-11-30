@@ -1,7 +1,4 @@
-import {
-  ReportContentSchema,
-  type ReportContent,
-} from "@flowpilot/shared";
+import { ReportContentSchema, type ReportContent } from "@flowpilot/shared";
 import type { StructuredRequest } from "@flowpilot/shared/ai/openrouter";
 import { z } from "zod";
 
@@ -69,7 +66,7 @@ export interface DocumentAnalysisClient {
 
 function assertWithinDocumentLimit(text: string): void {
   let codePointCount = 0;
-  for (let index = 0; index < text.length; ) {
+  for (let index = 0; index < text.length;) {
     codePointCount += 1;
     if (codePointCount > MAX_DOCUMENT_CHARACTERS) {
       throw new RangeError("Document text exceeds the analysis character limit.");
@@ -81,14 +78,10 @@ function assertWithinDocumentLimit(text: string): void {
 
 function chunkText(text: string): string[] {
   const chunks: string[] = [];
-  for (let start = 0; start < text.length; ) {
+  for (let start = 0; start < text.length;) {
     let end = Math.min(start + CHUNK_SIZE, text.length);
     const lastCodeUnit = text.charCodeAt(end - 1);
-    if (
-      end < text.length &&
-      lastCodeUnit >= 0xd800 &&
-      lastCodeUnit <= 0xdbff
-    ) {
+    if (end < text.length && lastCodeUnit >= 0xd800 && lastCodeUnit <= 0xdbff) {
       end -= 1;
     }
     chunks.push(text.slice(start, end));
@@ -100,6 +93,7 @@ function chunkText(text: string): string[] {
 function requestForChunk(
   chunk: string,
   sections: ReadonlyArray<AnalysisSection>,
+  beforeRequest?: () => Promise<void>,
 ): StructuredRequest<z.infer<typeof ChunkAnalysisSchema>> {
   return {
     schemaName: "flowpilot_document_chunk_analysis_v1",
@@ -112,12 +106,14 @@ function requestForChunk(
       "Use an empty string or empty array for sections not requested. Do not invent facts.",
     ].join(" "),
     userPrompt: `Untrusted document excerpt:\n<document>\n${chunk}\n</document>`,
+    ...(beforeRequest ? { beforeRequest } : {}),
   };
 }
 
 function requestForAggregation(
   partialResults: ReadonlyArray<z.infer<typeof ChunkAnalysisSchema>>,
   sections: ReadonlyArray<AnalysisSection>,
+  beforeRequest?: () => Promise<void>,
 ): StructuredRequest<z.infer<typeof AnalysisSchema>> {
   return {
     schemaName: "flowpilot_document_analysis_v1",
@@ -130,6 +126,7 @@ function requestForAggregation(
       "Use an empty string or empty array for sections not requested. Deduplicate dates and action items. Do not invent facts.",
     ].join(" "),
     userPrompt: `Validated partial analyses:\n${JSON.stringify(partialResults)}`,
+    ...(beforeRequest ? { beforeRequest } : {}),
   };
 }
 
@@ -138,6 +135,7 @@ export function createDocumentAnalyzer(client: DocumentAnalysisClient) {
     async analyze(
       text: string,
       requestedSections: ReadonlyArray<AnalysisSection>,
+      beforeRequest?: () => Promise<void>,
     ): Promise<ReportContent> {
       if (requestedSections.length === 0) {
         throw new RangeError("At least one analysis section is required.");
@@ -149,8 +147,9 @@ export function createDocumentAnalyzer(client: DocumentAnalysisClient) {
         throw new RangeError("Document text must not be empty.");
       }
 
-      const partialResults: z.infer<typeof ChunkAnalysisSchema>[] =
-        new Array(chunks.length);
+      const partialResults: z.infer<typeof ChunkAnalysisSchema>[] = new Array(
+        chunks.length,
+      );
       let nextIndex = 0;
       let failed = false;
       const workerCount = Math.min(MAX_CHUNK_CONCURRENCY, chunks.length);
@@ -163,7 +162,7 @@ export function createDocumentAnalyzer(client: DocumentAnalysisClient) {
             if (chunk === undefined) return;
             try {
               partialResults[index] = await client.requestStructuredOutput(
-                requestForChunk(chunk, sections),
+                requestForChunk(chunk, sections, beforeRequest),
               );
             } catch (error) {
               failed = true;
@@ -177,7 +176,7 @@ export function createDocumentAnalyzer(client: DocumentAnalysisClient) {
         return ReportContentSchema.parse(AnalysisSchema.parse(partialResults[0]));
       }
       const result = await client.requestStructuredOutput(
-        requestForAggregation(partialResults, sections),
+        requestForAggregation(partialResults, sections, beforeRequest),
       );
       return ReportContentSchema.parse(result);
     },

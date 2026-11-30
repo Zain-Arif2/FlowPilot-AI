@@ -13,9 +13,11 @@ import { createWorkflowRouter } from "./modules/workflows/routes.js";
 import { createExecutionRouter } from "./modules/executions/routes.js";
 import { createReportRouter } from "./modules/reports/routes.js";
 import { createApprovalRouter } from "./modules/approvals/routes.js";
+import { createAgentExecutionRouter } from "./modules/agent-executions/routes.js";
 import { apiLogger } from "./middleware/logger.js";
 import type {
   ApprovalService,
+  AgentExecutionService,
   AuthService,
   DocumentService,
   ExecutionService,
@@ -32,6 +34,7 @@ export interface ApiServices {
   readonly executions?: ExecutionService;
   readonly reports?: ReportService;
   readonly approvals?: ApprovalService;
+  readonly agentExecutions?: AgentExecutionService;
   readonly rateLimiter?: RequestHandler;
   readonly checkReadiness?: () => Promise<void>;
 }
@@ -112,6 +115,16 @@ export function createApp(
       api.use(
         "/workspaces",
         createApprovalRouter(services.approvals, services.workspaces, authenticate),
+      );
+    }
+    if (services.agentExecutions) {
+      api.use(
+        "/workspaces",
+        createAgentExecutionRouter(
+          services.agentExecutions,
+          services.workspaces,
+          authenticate,
+        ),
       );
     }
   }

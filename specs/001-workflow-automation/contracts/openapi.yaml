@@ -3,12 +3,11 @@ info:
   title: FlowPilot AI API
   version: 2.0.0
   description: >
-    Target phased contract for FlowPilot AI. Phase A changes registration;
-    Phase B adds bounded agent executions; Phase C adds support analyses and
-    reply drafts; Phase D adds team membership. Planned operations are not
-    implemented until their phase is approved and delivered. Existing workflow
-    APIs remain available under Advanced. Tenant isolation and server-side
-    authorization remain mandatory.
+    Phases A and B are implemented on feat/phase-b. Agent execution operations
+    require the additive Phase B migration to be reviewed and applied before
+    runtime use. Phases C and D remain planned. Existing workflow APIs remain
+    available under Advanced. Tenant isolation and server-side authorization
+    remain mandatory.
 servers:
   - url: /api/v1
 security:
@@ -682,15 +681,7 @@ paths:
     post:
       operationId: createAgentExecution
       summary: Submit a goal to the bounded registered-agent orchestrator
-      description: Phase B target; only registered agents and validated plans are accepted.
-      parameters:
-        - name: Idempotency-Key
-          in: header
-          required: true
-          schema:
-            type: string
-            minLength: 16
-            maxLength: 128
+      description: Creates a durable, workspace-scoped execution; only registered agents and validated plans are accepted.
       requestBody:
         required: true
         content:
@@ -703,26 +694,13 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AgentExecution'
+                $ref: '#/components/schemas/AgentExecutionStatus'
         '422':
           $ref: '#/components/responses/InvalidInput'
         '429':
           $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/Unavailable'
-    get:
-      operationId: listAgentExecutions
-      summary: List workspace agent executions
-      description: Phase B target; results contain status metadata, not prompts or private task content.
-      responses:
-        '200':
-          description: Agent executions, newest first
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/AgentExecution'
   /workspaces/{workspaceId}/agent-executions/{executionId}:
     parameters:
       - $ref: '#/components/parameters/WorkspaceId'
@@ -735,14 +713,14 @@ paths:
     get:
       operationId: getAgentExecution
       summary: Get agent execution and handoff status
-      description: Phase B target; private inputs/outputs are returned only to an authorized workspace user.
+      description: Returns validated handoffs only to an authorized workspace user.
       responses:
         '200':
           description: Execution with task status, dependencies, and validated outputs
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AgentExecution'
+                $ref: '#/components/schemas/AgentExecutionStatus'
         '404':
           $ref: '#/components/responses/NotFound'
   /workspaces/{workspaceId}/analyses:
@@ -1657,11 +1635,11 @@ components:
         goal:
           type: string
           minLength: 1
-          maxLength: 10000
-    AgentExecution:
+          maxLength: 4000
+    AgentExecutionStatus:
       type: object
       additionalProperties: false
-      required: [id, workspaceId, status, createdAt, tasks]
+      required: [id, workspaceId, goal, plan, status, errorCode, createdAt, updatedAt, tasks]
       properties:
         id:
           type: string
@@ -1669,46 +1647,97 @@ components:
         workspaceId:
           type: string
           format: uuid
+        goal:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        plan:
+          oneOf:
+            - $ref: '#/components/schemas/AgentPlan'
+            - type: 'null'
         status:
           type: string
           enum: [queued, running, succeeded, partial, failed, cancelled]
+        errorCode:
+          type: [string, 'null']
+          maxLength: 80
         createdAt:
+          type: string
+          format: date-time
+        updatedAt:
           type: string
           format: date-time
         tasks:
           type: array
+          maxItems: 4
           items:
-            $ref: '#/components/schemas/AgentTaskStatus'
-    AgentTaskStatus:
+            $ref: '#/components/schemas/AgentTaskHandoff'
+    AgentPlan:
       type: object
       additionalProperties: false
-      required: [id, agentId, status, dependencies, retryCount]
+      required: [tasks]
+      properties:
+        tasks:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items:
+            type: object
+            additionalProperties: false
+            required: [key, agentId, dependsOn]
+            properties:
+              key:
+                type: string
+                pattern: '^[a-z0-9][a-z0-9-]{0,63}$'
+              agentId:
+                type: string
+                enum: [research, response, reporting]
+              dependsOn:
+                type: array
+                maxItems: 4
+                items:
+                  type: string
+                  pattern: '^[a-z0-9][a-z0-9-]{0,63}$'
+    AgentTaskHandoff:
+      type: object
+      additionalProperties: false
+      required: [id, executionId, workspaceId, agentId, input, status, output, errorCode, retryCount, dependencyIds]
       properties:
         id:
           type: string
           format: uuid
+        executionId:
+          type: string
+          format: uuid
+        workspaceId:
+          type: string
+          format: uuid
         agentId:
           type: string
-          minLength: 1
-          maxLength: 80
+          enum: [research, response, reporting]
+        input:
+          type: object
+          additionalProperties: true
         status:
           type: string
           enum: [pending, ready, running, succeeded, failed, blocked, skipped]
-        dependencies:
-          type: array
-          items:
-            type: string
-            format: uuid
         output:
-          type: object
-          description: Present only after registered output-schema validation.
+          oneOf:
+            - type: object
+              additionalProperties: true
+            - type: 'null'
         errorCode:
-          type: string
-          pattern: '^[A-Z0-9_]{1,64}$'
+          type: [string, 'null']
+          maxLength: 80
         retryCount:
           type: integer
           minimum: 0
           maximum: 1
+        dependencyIds:
+          type: array
+          items:
+            type: string
+            format: uuid
     SupportAnalysisRequest:
       type: object
       additionalProperties: false

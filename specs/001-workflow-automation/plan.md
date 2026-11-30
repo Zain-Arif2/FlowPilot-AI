@@ -1,6 +1,6 @@
 # Implementation Plan: Multi-Agent Support Analysis
 
-**Branch**: `feat/agents` | **Date**: 2026-11-24 | **Spec**: [spec.md](./spec.md)
+**Branch**: `feat/phase-b` | **Date**: 2026-11-24 | **Spec**: [spec.md](./spec.md)
 
 **Updated**: 2026-11-27
 
@@ -68,19 +68,20 @@ edges); the agent plan has its separate lower bounds above.
 | Principle | Gate |
 |---|---|
 | Modular architecture | **PASS** — one web app, one API, one worker, and only shared contracts/database packages; no per-domain services. |
-| Privacy and workspace isolation | **PASS for current owner-only baseline** — ownership checks, workspace-scoped repositories, RLS, private Cloudinary assets, and outbox cleanup exist. Membership-aware roles/RLS are Phase D work, not implemented. |
-| Validate trust boundaries | **PASS for current APIs/workflows** — Zod validation exists; agent plan/handoff schemas and support evidence validation are Phase B/C work. |
-| Approved AI tooling | **PASS for current fixed workflow actions** — no agent registry exists yet; Phase B must use only code-registered agents/tools and must never execute generated code. |
+| Privacy and workspace isolation | **PASS for current owner-only code paths** — ownership checks and workspace-scoped repositories exist. New agent RLS policies are in an additive migration that has not been applied; database-backed verification is not yet run. Membership-aware roles/RLS remain Phase D work. |
+| Validate trust boundaries | **PASS for existing APIs/workflows and Phase B agent plans/handoffs** — Zod validates agent inputs/outputs and plans; Phase C support evidence validation remains future work. |
+| Approved AI tooling | **PASS** — Research, Response, and Reporting are code-registered; tools are explicit and schema-validated; generated code is never executed. |
 | Human approval | **PASS for existing report replacement** — reply-draft decisions and team attribution are Phase C/D work. |
 | TypeScript and conventions | **PASS** — strict TypeScript across all app code, shared inferred types, and documented `any` exceptions only. |
-| Automated tests | **PASS for existing tested paths, not the new phases** — Phase A-D tests are required before marking their tasks complete. |
-| Reliability and observability | **PASS for existing workflow execution** — Phase B must extend persisted state, outbox, bounded retries, and content-free logging to agent handoffs. |
+| Automated tests | **PASS for Phase A/B code-level checks** — Phase B unit/API tests, lint, typecheck, and build pass. Database-backed RLS tests require an isolated database with the unapplied migration; Phases C/D remain future work. |
+| Reliability and observability | **PASS for implemented code paths** — agent plans/tasks use the existing database/outbox/BullMQ flow, bounded retries, and content-free failure logging; the additive migration remains unapplied. |
 | Performance and scalability | **PASS** — document and graph bounds are explicit; stateless API and queue workers can scale independently. |
 | Simplicity | **PASS** — extend the existing API/worker/database; no new services, provider, connector, arbitrary code, or package manager. |
 
-No requested behavior conflicts with the constitution. The existing plan's
-claim that every future gate already passes is not evidence; Phase B/D remain
-unbuilt and must be checked against the constitution when implemented.
+No requested behavior conflicts with the constitution. Phase B has been
+implemented and its code-level tests and checks pass on `feat/phase-b`.
+Database-backed RLS behavior remains unverified until the additive migration is
+reviewed/applied to a disposable database. Phases C and D remain unbuilt.
 
 ## Project Structure
 

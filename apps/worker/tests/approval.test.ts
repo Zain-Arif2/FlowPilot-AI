@@ -10,6 +10,7 @@ import { createWorkflowExecutionProcessor } from "../src/processors/workflow.pro
 import type {
   CleanupJob,
   DocumentValidationJob,
+  AgentExecutionJob,
   WorkflowExecutionJob,
 } from "../src/queue/contracts.js";
 import type { DocumentAnalysisClient } from "../src/tools/analyze-document.js";
@@ -94,12 +95,7 @@ function createApprovalHarness() {
     id: executionId,
     workspaceId,
     status: "queued" as
-      | "queued"
-      | "running"
-      | "waiting_approval"
-      | "succeeded"
-      | "failed"
-      | "cancelled",
+      "queued" | "running" | "waiting_approval" | "succeeded" | "failed" | "cancelled",
     documentId,
     errorCode: null as string | null,
     finishedAt: null as Date | null,
@@ -111,12 +107,7 @@ function createApprovalHarness() {
     executionId,
     nodeId: node.id,
     status: "pending" as
-      | "pending"
-      | "running"
-      | "waiting_approval"
-      | "succeeded"
-      | "failed"
-      | "skipped",
+      "pending" | "running" | "waiting_approval" | "succeeded" | "failed" | "skipped",
     artifact: null as { publicId: string } | null,
   }));
 
@@ -150,8 +141,7 @@ function createApprovalHarness() {
       async findFirst(args: { where: { id: string; workspaceId: string } }) {
         const record = approvals.find(
           (item) =>
-            item.id === args.where.id &&
-            item.workspaceId === args.where.workspaceId,
+            item.id === args.where.id && item.workspaceId === args.where.workspaceId,
         );
         if (!record) return null;
         const pendingReport =
@@ -279,7 +269,9 @@ function createApprovalHarness() {
     },
   };
 
-  type WorkerExecutions = Parameters<typeof createWorkflowExecutionProcessor>[0]["executions"];
+  type WorkerExecutions = Parameters<
+    typeof createWorkflowExecutionProcessor
+  >[0]["executions"];
   const workerExecutions: WorkerExecutions = {
     async startForWorker() {
       if (execution.status !== "queued" && execution.status !== "running") {
@@ -361,8 +353,11 @@ function createApprovalHarness() {
   const cleanupQueueAdd = vi.fn(async () => ({}));
   const outboxProcessor = createOutboxProcessor(prisma, {
     workflowQueue: { add: workflowQueueAdd } as unknown as Queue<WorkflowExecutionJob>,
-    documentQueue: { add: vi.fn(async () => ({})) } as unknown as Queue<DocumentValidationJob>,
+    documentQueue: {
+      add: vi.fn(async () => ({})),
+    } as unknown as Queue<DocumentValidationJob>,
     cleanupQueue: { add: cleanupQueueAdd } as unknown as Queue<CleanupJob>,
+    agentQueue: { add: vi.fn(async () => ({})) } as unknown as Queue<AgentExecutionJob>,
   });
 
   const workflowProcessor = createWorkflowExecutionProcessor({
@@ -489,7 +484,12 @@ describe("approval workflow integration", () => {
     await harness.outboxProcessor({ outboxEventId: harness.outboxEvents[0]?.id ?? "" });
     expect(harness.cleanupQueueAdd).toHaveBeenCalledWith(
       "execution.artifact.cleanup",
-      { cleanupType: "execution_artifacts", aggregateId: executionId, workspaceId, userId },
+      {
+        cleanupType: "execution_artifacts",
+        aggregateId: executionId,
+        workspaceId,
+        userId,
+      },
       expect.any(Object),
     );
   });

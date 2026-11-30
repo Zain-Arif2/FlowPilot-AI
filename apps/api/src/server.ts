@@ -4,12 +4,15 @@ import {
   parseRedisUrl,
   waitForRedisReadyAndPing,
 } from "@flowpilot/shared/redis";
+import { assertFreeOpenRouterModel } from "@flowpilot/shared/ai/openrouter";
+import { createOpenRouterQuota } from "@flowpilot/shared/ai/quota";
 import { createApp } from "./app.js";
 import { readConfig } from "./config.js";
 import { apiLogger } from "./middleware/logger.js";
 import { prisma } from "@flowpilot/db/client";
 import {
   createApprovalRepository,
+  createAgentRepository,
   createAuthRepository,
   createWorkspaceRepository,
 } from "@flowpilot/db/repositories";
@@ -32,16 +35,22 @@ import { createExecutionHistoryService } from "./modules/executions/history.js";
 import { createReportRepository } from "@flowpilot/db/repositories";
 import { createReportService } from "./modules/reports/service.js";
 import { createApprovalService } from "./modules/approvals/service.js";
+import { createAgentExecutionService } from "./modules/agent-executions/service.js";
 import {
   createRateLimitMiddleware,
   createRedisRateLimitStore,
 } from "./middleware/rate-limit.js";
 
 const config = readConfig();
+assertFreeOpenRouterModel(config.OPENROUTER_MODEL);
 const redisTarget = parseRedisUrl(config.REDIS_URL);
 const rateLimitRedis = new Redis(
   config.REDIS_URL,
   buildRedisClientOptions(config.REDIS_URL, "rate-limit"),
+);
+const openRouterQuota = createOpenRouterQuota(
+  rateLimitRedis,
+  config.OPENROUTER_API_KEY,
 );
 rateLimitRedis.on("error", (error: Error) => {
   apiLogger.error(
@@ -91,8 +100,7 @@ const workflowProposalService = createWorkflowProposalService(
     model: config.OPENROUTER_MODEL,
     timeoutMs: config.OPENROUTER_TIMEOUT_MS,
     allowNonZdr: config.OPENROUTER_ALLOW_NON_ZDR ?? false,
-    allowDataCollectionFallback:
-      config.OPENROUTER_ALLOW_DATA_COLLECTION ?? false,
+    allowDataCollectionFallback: config.OPENROUTER_ALLOW_DATA_COLLECTION ?? false,
     onDataCollectionFallback: () =>
       apiLogger.warn(
         { model: config.OPENROUTER_MODEL, dataCollection: "allow" },
@@ -100,6 +108,7 @@ const workflowProposalService = createWorkflowProposalService(
       ),
   }),
   createDocumentRepository(prisma),
+  (proposalId) => () => openRouterQuota.reserve(proposalId),
 );
 const services = {
   auth: createAuthService(createAuthRepository(prisma), argon2idPasswordHasher, {
@@ -124,9 +133,8 @@ const services = {
   ),
   reports: createReportService(createReportRepository(prisma)),
   approvals: createApprovalService(createApprovalRepository(prisma)),
-  rateLimiter: createRateLimitMiddleware(
-    createRedisRateLimitStore(rateLimitRedis),
-  ),
+  agentExecutions: createAgentExecutionService(createAgentRepository(prisma)),
+  rateLimiter: createRateLimitMiddleware(createRedisRateLimitStore(rateLimitRedis)),
   async checkReadiness() {
     await prisma.$queryRaw`SELECT 1`;
     await rateLimitRedis.ping();
@@ -148,9 +156,7 @@ const shutdown = (): void => {
       apiLogger.error(
         {
           errorName:
-            disconnectError instanceof Error
-              ? disconnectError.name
-              : "UNKNOWN",
+            disconnectError instanceof Error ? disconnectError.name : "UNKNOWN",
         },
         "API database shutdown failed",
       );

@@ -298,6 +298,7 @@ export function createWorkflowExecutionProcessor(dependencies: {
   readonly workspaces: WorkerWorkspaces;
   readonly storage: WorkerStorage;
   readonly analysisClient: DocumentAnalysisClient;
+  readonly beforeAiRequest?: (executionId: string) => Promise<void>;
 }) {
   const analyzer = createDocumentAnalyzer(dependencies.analysisClient);
 
@@ -506,7 +507,11 @@ export function createWorkflowExecutionProcessor(dependencies: {
                   "dates",
                   "action_items",
                 ];
-                return analyzer.analyze(text, sections);
+                const beforeAiRequest = dependencies.beforeAiRequest;
+                const beforeRequest = beforeAiRequest
+                  ? () => beforeAiRequest(execution.id)
+                  : undefined;
+                return analyzer.analyze(text, sections, beforeRequest);
               },
               async create_report(input, toolContext) {
                 if (!toolContext.executionId || !toolContext.sourceDocumentId) {

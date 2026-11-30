@@ -32,12 +32,22 @@ export const CleanupJobSchema = z
   })
   .strict();
 
+export const AgentExecutionJobSchema = z
+  .object({
+    executionId: UuidSchema,
+    workspaceId: UuidSchema,
+    userId: UuidSchema,
+  })
+  .strict();
+
 export type WorkflowExecutionJob = z.infer<typeof WorkflowExecutionJobSchema>;
 export type OutboxDispatchJob = z.infer<typeof OutboxDispatchJobSchema>;
 export type DocumentValidationJob = z.infer<typeof DocumentValidationJobSchema>;
 export type CleanupJob = z.infer<typeof CleanupJobSchema>;
+export type AgentExecutionJob = z.infer<typeof AgentExecutionJobSchema>;
 
 export const WORKFLOW_QUEUE = "flowpilot-workflows";
 export const OUTBOX_QUEUE = "flowpilot-outbox";
 export const DOCUMENT_QUEUE = "flowpilot-documents";
 export const CLEANUP_QUEUE = "flowpilot-cleanup";
+export const AGENT_QUEUE = "flowpilot-agents";

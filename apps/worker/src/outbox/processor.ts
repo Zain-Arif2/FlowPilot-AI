@@ -4,7 +4,9 @@ import type { PrismaClient } from "@flowpilot/db/client";
 import {
   CleanupJobSchema,
   DocumentValidationJobSchema,
+  AgentExecutionJobSchema,
   WorkflowExecutionJobSchema,
+  type AgentExecutionJob,
   type CleanupJob,
   type DocumentValidationJob,
   type OutboxDispatchJob,
@@ -16,6 +18,7 @@ interface OutboxQueues {
   readonly workflowQueue: Queue<WorkflowExecutionJob>;
   readonly documentQueue: Queue<DocumentValidationJob>;
   readonly cleanupQueue: Queue<CleanupJob>;
+  readonly agentQueue: Queue<AgentExecutionJob>;
 }
 
 function outboxJobId(eventKey: string): string {
@@ -84,6 +87,17 @@ export function createOutboxProcessor(client: PrismaClient, queues: OutboxQueues
           CleanupJobSchema.parse({
             cleanupType: "execution_artifacts",
             aggregateId: payload.aggregateId,
+            workspaceId: payload.workspaceId,
+            userId: payload.userId,
+          }),
+          options,
+        );
+        return;
+      case "agent.start":
+        await queues.agentQueue.add(
+          eventType,
+          AgentExecutionJobSchema.parse({
+            executionId: payload.aggregateId,
             workspaceId: payload.workspaceId,
             userId: payload.userId,
           }),

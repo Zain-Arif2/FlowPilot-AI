@@ -7,8 +7,10 @@ export default mergeConfig(
     test: {
       include: [
         "apps/*/tests/**/*.integration.test.ts",
+        "apps/worker/integration/**/*.integration.test.ts",
         "apps/worker/tests/durable-execution.test.ts",
         "packages/db/tests/tenant-isolation.test.ts",
+        "packages/db/integration/**/*.integration.test.ts",
       ],
       testTimeout: 30_000,
       hookTimeout: 30_000,

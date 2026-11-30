@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./ai/openrouter": "./src/ai/openrouter.ts",
+    "./ai/quota": "./src/ai/quota.ts",
     "./api": "./src/api/index.ts",
     "./documents": "./src/documents/index.ts",
     "./redis": "./src/redis/index.ts",

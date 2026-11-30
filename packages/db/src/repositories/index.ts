@@ -1,4 +1,5 @@
 export * from "./auth.repository.js";
+export * from "./agent.repository.js";
 export * from "./approval.repository.js";
 export * from "./document.repository.js";
 export * from "./execution.repository.js";

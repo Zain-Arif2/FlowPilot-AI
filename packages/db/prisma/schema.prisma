@@ -61,17 +61,37 @@ enum ApprovalStatus {
   cancelled
 }
 
+enum AgentExecutionStatus {
+  queued
+  running
+  succeeded
+  partial
+  failed
+  cancelled
+}
+
+enum AgentTaskStatus {
+  pending
+  ready
+  running
+  succeeded
+  failed
+  blocked
+  skipped
+}
+
 model User {
-  id            String         @id @default(uuid()) @db.Uuid
-  email         String         @unique
-  passwordHash  String
-  firstName     String?
-  lastName      String?
-  createdAt     DateTime       @default(now()) @db.Timestamptz(6)
-  updatedAt     DateTime       @updatedAt @db.Timestamptz(6)
-  refreshTokens RefreshToken[]
-  workspaces    Workspace[]
-  uploadedFiles Document[]
+  id                     String           @id @default(uuid()) @db.Uuid
+  email                  String           @unique
+  passwordHash           String
+  firstName              String?
+  lastName               String?
+  createdAt              DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt              DateTime         @updatedAt @db.Timestamptz(6)
+  refreshTokens          RefreshToken[]
+  workspaces             Workspace[]
+  uploadedFiles          Document[]
+  createdAgentExecutions AgentExecution[] @relation("AgentExecutionCreator")
 }
 
 model RefreshToken {
@@ -90,61 +110,63 @@ model RefreshToken {
 }
 
 model Workspace {
-  id              String           @id @default(uuid()) @db.Uuid
-  ownerId         String           @db.Uuid
-  name            String
-  createdAt       DateTime         @default(now()) @db.Timestamptz(6)
-  updatedAt       DateTime         @updatedAt @db.Timestamptz(6)
-  owner           User             @relation(fields: [ownerId], references: [id], onDelete: Restrict)
-  documents       Document[]
-  ownedUploads    Document[]       @relation("DocumentUploaderOwner")
-  workflows       Workflow[]
-  executions      Execution[]
-  ownedExecutions Execution[]      @relation("ExecutionCreatorOwner")
-  executionSteps  ExecutionStep[]
-  stepAttempts    StepAttempt[]
+  id                 String              @id @default(uuid()) @db.Uuid
+  ownerId            String              @db.Uuid
+  name               String
+  createdAt          DateTime            @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime            @updatedAt @db.Timestamptz(6)
+  owner              User                @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  documents          Document[]
+  ownedUploads       Document[]          @relation("DocumentUploaderOwner")
+  workflows          Workflow[]
+  executions         Execution[]
+  ownedExecutions    Execution[]         @relation("ExecutionCreatorOwner")
+  executionSteps     ExecutionStep[]
+  stepAttempts       StepAttempt[]
   executionArtifacts ExecutionArtifact[]
-  executionEvents ExecutionEvent[]
-  reports         Report[]
-  approvals       Approval[]
-  decisions       Approval[]        @relation("ApprovalWorkspaceDecider")
-  pendingReports  PendingReport[]
+  executionEvents    ExecutionEvent[]
+  reports            Report[]
+  approvals          Approval[]
+  decisions          Approval[]          @relation("ApprovalWorkspaceDecider")
+  pendingReports     PendingReport[]
+  agentExecutions    AgentExecution[]
+  agentTasks         AgentTask[]
 
-  @@index([ownerId, createdAt])
   @@unique([id, ownerId])
+  @@index([ownerId, createdAt])
 }
 
 model Document {
-  id                 String          @id @default(uuid()) @db.Uuid
-  workspaceId        String          @db.Uuid
-  uploadedById       String          @db.Uuid
+  id                 String              @id @default(uuid()) @db.Uuid
+  workspaceId        String              @db.Uuid
+  uploadedById       String              @db.Uuid
   originalName       String
   mediaType          DocumentMediaType
   byteSize           Int
   pageCount          Int?
   textCharacterCount Int?
-  sourcePublicId     String          @unique
-  sourceResourceType String          @default("raw")
-  sourceDeliveryType String          @default("authenticated")
+  sourcePublicId     String              @unique
+  sourceResourceType String              @default("raw")
+  sourceDeliveryType String              @default("authenticated")
   sourceFormat       String
   sourceAssetId      String?
   sourceVersion      Int?
-  sourceUploadedAt   DateTime?       @db.Timestamptz(6)
-  textPublicId       String?         @unique
+  sourceUploadedAt   DateTime?           @db.Timestamptz(6)
+  textPublicId       String?             @unique
   textResourceType   String?
   textDeliveryType   String?
   textFormat         String?
   checksum           String?
-  status             DocumentStatus  @default(uploading)
+  status             DocumentStatus      @default(uploading)
   failureCode        String?
-  createdAt          DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt          DateTime        @updatedAt @db.Timestamptz(6)
-  workspace          Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  uploaderWorkspace  Workspace      @relation("DocumentUploaderOwner", fields: [workspaceId, uploadedById], references: [id, ownerId], onDelete: Cascade)
-  uploadedBy         User            @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
-  executions         Execution[]     @relation("ExecutionDocument")
-  reports            Report[]        @relation("ReportSourceDocument")
-  pendingReports     PendingReport[] @relation("PendingReportSourceDocument")
+  createdAt          DateTime            @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime            @updatedAt @db.Timestamptz(6)
+  workspace          Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  uploaderWorkspace  Workspace           @relation("DocumentUploaderOwner", fields: [workspaceId, uploadedById], references: [id, ownerId], onDelete: Cascade)
+  uploadedBy         User                @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+  executions         Execution[]         @relation("ExecutionDocument")
+  reports            Report[]            @relation("ReportSourceDocument")
+  pendingReports     PendingReport[]     @relation("PendingReportSourceDocument")
   executionArtifacts ExecutionArtifact[] @relation("ExecutionArtifactSourceDocument")
 
   @@unique([workspaceId, id])
@@ -153,41 +175,41 @@ model Document {
 }
 
 model Workflow {
-  id               String         @id @default(uuid()) @db.Uuid
-  workspaceId      String         @db.Uuid
-  name             String
-  revision         Int            @default(1)
+  id                String         @id @default(uuid()) @db.Uuid
+  workspaceId       String         @db.Uuid
+  name              String
+  revision          Int            @default(1)
   definitionVersion Int
-  definition       Json           @db.JsonB
-  status           WorkflowStatus @default(active)
-  createdAt        DateTime       @default(now()) @db.Timestamptz(6)
-  updatedAt        DateTime       @updatedAt @db.Timestamptz(6)
-  workspace        Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  executions       Execution[]
+  definition        Json           @db.JsonB
+  status            WorkflowStatus @default(active)
+  createdAt         DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime       @updatedAt @db.Timestamptz(6)
+  workspace         Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  executions        Execution[]
 
   @@unique([workspaceId, id])
   @@index([workspaceId, updatedAt])
 }
 
 model Execution {
-  id               String           @id @default(uuid()) @db.Uuid
-  workspaceId      String           @db.Uuid
-  workflowId       String           @db.Uuid
-  createdById      String           @db.Uuid
-  documentId       String?          @db.Uuid
+  id               String              @id @default(uuid()) @db.Uuid
+  workspaceId      String              @db.Uuid
+  workflowId       String              @db.Uuid
+  createdById      String              @db.Uuid
+  documentId       String?             @db.Uuid
   workflowRevision Int
-  workflowSnapshot Json             @db.JsonB
+  workflowSnapshot Json                @db.JsonB
   idempotencyKey   String
-  status           ExecutionStatus  @default(queued)
-  startedAt        DateTime?        @db.Timestamptz(6)
-  finishedAt       DateTime?        @db.Timestamptz(6)
+  status           ExecutionStatus     @default(queued)
+  startedAt        DateTime?           @db.Timestamptz(6)
+  finishedAt       DateTime?           @db.Timestamptz(6)
   errorCode        String?
   errorMessage     String?
-  createdAt        DateTime         @default(now()) @db.Timestamptz(6)
-  workspace        Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  workflow         Workflow        @relation(fields: [workspaceId, workflowId], references: [workspaceId, id], onDelete: Restrict)
-  document         Document?       @relation("ExecutionDocument", fields: [workspaceId, documentId], references: [workspaceId, id], onDelete: Restrict)
-  creatorWorkspace Workspace      @relation("ExecutionCreatorOwner", fields: [workspaceId, createdById], references: [id, ownerId], onDelete: Cascade)
+  createdAt        DateTime            @default(now()) @db.Timestamptz(6)
+  workspace        Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workflow         Workflow            @relation(fields: [workspaceId, workflowId], references: [workspaceId, id], onDelete: Restrict)
+  document         Document?           @relation("ExecutionDocument", fields: [workspaceId, documentId], references: [workspaceId, id], onDelete: Restrict)
+  creatorWorkspace Workspace           @relation("ExecutionCreatorOwner", fields: [workspaceId, createdById], references: [id, ownerId], onDelete: Cascade)
   steps            ExecutionStep[]
   artifacts        ExecutionArtifact[]
   events           ExecutionEvent[]
@@ -204,16 +226,16 @@ model Execution {
 }
 
 model ExecutionStep {
-  id          String         @id @default(uuid()) @db.Uuid
-  workspaceId String         @db.Uuid
-  executionId String         @db.Uuid
+  id          String             @id @default(uuid()) @db.Uuid
+  workspaceId String             @db.Uuid
+  executionId String             @db.Uuid
   nodeId      String
   actionType  String
-  status      StepStatus     @default(pending)
-  createdAt   DateTime       @default(now()) @db.Timestamptz(6)
-  updatedAt   DateTime       @updatedAt @db.Timestamptz(6)
-  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  execution   Execution      @relation(fields: [workspaceId, executionId], references: [workspaceId, id], onDelete: Cascade)
+  status      StepStatus         @default(pending)
+  createdAt   DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime           @updatedAt @db.Timestamptz(6)
+  workspace   Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  execution   Execution          @relation(fields: [workspaceId, executionId], references: [workspaceId, id], onDelete: Cascade)
   attempts    StepAttempt[]
   events      ExecutionEvent[]
   approval    Approval?
@@ -226,17 +248,17 @@ model ExecutionStep {
 }
 
 model StepAttempt {
-  id               String        @id @default(uuid()) @db.Uuid
-  workspaceId      String        @db.Uuid
-  executionStepId  String        @db.Uuid
-  attemptNumber    Int
-  status            AttemptStatus @default(running)
-  startedAt         DateTime      @default(now()) @db.Timestamptz(6)
-  finishedAt        DateTime?     @db.Timestamptz(6)
-  errorCode         String?
-  errorMessage      String?
-  workspace         Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  executionStep     ExecutionStep @relation(fields: [workspaceId, executionStepId], references: [workspaceId, id], onDelete: Cascade)
+  id              String        @id @default(uuid()) @db.Uuid
+  workspaceId     String        @db.Uuid
+  executionStepId String        @db.Uuid
+  attemptNumber   Int
+  status          AttemptStatus @default(running)
+  startedAt       DateTime      @default(now()) @db.Timestamptz(6)
+  finishedAt      DateTime?     @db.Timestamptz(6)
+  errorCode       String?
+  errorMessage    String?
+  workspace       Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  executionStep   ExecutionStep @relation(fields: [workspaceId, executionStepId], references: [workspaceId, id], onDelete: Cascade)
 
   @@unique([workspaceId, id])
   @@unique([executionStepId, attemptNumber])
@@ -244,20 +266,20 @@ model StepAttempt {
 }
 
 model ExecutionArtifact {
-  id              String        @id @default(uuid()) @db.Uuid
-  workspaceId     String        @db.Uuid
-  executionId     String        @db.Uuid
-  executionStepId String        @db.Uuid
-  sourceDocumentId String?      @db.Uuid
-  publicId        String        @unique
-  resourceType    String        @default("raw")
-  deliveryType    String        @default("authenticated")
-  format          String
-  createdAt       DateTime      @default(now()) @db.Timestamptz(6)
-  workspace       Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  execution       Execution     @relation(fields: [workspaceId, executionId], references: [workspaceId, id], onDelete: Cascade)
-  executionStep   ExecutionStep @relation(fields: [workspaceId, executionStepId], references: [workspaceId, id], onDelete: Cascade)
-  sourceDocument  Document?     @relation("ExecutionArtifactSourceDocument", fields: [workspaceId, sourceDocumentId], references: [workspaceId, id], onDelete: Restrict)
+  id               String        @id @default(uuid()) @db.Uuid
+  workspaceId      String        @db.Uuid
+  executionId      String        @db.Uuid
+  executionStepId  String        @db.Uuid
+  sourceDocumentId String?       @db.Uuid
+  publicId         String        @unique
+  resourceType     String        @default("raw")
+  deliveryType     String        @default("authenticated")
+  format           String
+  createdAt        DateTime      @default(now()) @db.Timestamptz(6)
+  workspace        Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  execution        Execution     @relation(fields: [workspaceId, executionId], references: [workspaceId, id], onDelete: Cascade)
+  executionStep    ExecutionStep @relation(fields: [workspaceId, executionStepId], references: [workspaceId, id], onDelete: Cascade)
+  sourceDocument   Document?     @relation("ExecutionArtifactSourceDocument", fields: [workspaceId, sourceDocumentId], references: [workspaceId, id], onDelete: Restrict)
 
   @@unique([workspaceId, id])
   @@unique([workspaceId, executionStepId])
@@ -282,19 +304,19 @@ model ExecutionEvent {
 }
 
 model Report {
-  id               String          @id @default(uuid()) @db.Uuid
-  workspaceId      String          @db.Uuid
-  sourceDocumentId String          @db.Uuid
-  sourceExecutionId String         @db.Uuid
-  title            String
-  content          Json            @db.JsonB
-  revision          Int             @default(1)
-  createdAt         DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt         DateTime        @updatedAt @db.Timestamptz(6)
-  workspace         Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  sourceDocument    Document        @relation("ReportSourceDocument", fields: [workspaceId, sourceDocumentId], references: [workspaceId, id], onDelete: Cascade)
-  sourceExecution   Execution       @relation(fields: [workspaceId, sourceExecutionId], references: [workspaceId, id], onDelete: Restrict)
-  approvals         Approval[]      @relation("ApprovalTargetReport")
+  id                  String          @id @default(uuid()) @db.Uuid
+  workspaceId         String          @db.Uuid
+  sourceDocumentId    String          @db.Uuid
+  sourceExecutionId   String          @db.Uuid
+  title               String
+  content             Json            @db.JsonB
+  revision            Int             @default(1)
+  createdAt           DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime        @updatedAt @db.Timestamptz(6)
+  workspace           Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  sourceDocument      Document        @relation("ReportSourceDocument", fields: [workspaceId, sourceDocumentId], references: [workspaceId, id], onDelete: Cascade)
+  sourceExecution     Execution       @relation(fields: [workspaceId, sourceExecutionId], references: [workspaceId, id], onDelete: Restrict)
+  approvals           Approval[]      @relation("ApprovalTargetReport")
   pendingReplacements PendingReport[] @relation("PendingReportTarget")
 
   @@unique([workspaceId, id])
@@ -304,23 +326,23 @@ model Report {
 }
 
 model Approval {
-  id                    String          @id @default(uuid()) @db.Uuid
-  workspaceId           String          @db.Uuid
-  executionId           String          @db.Uuid
-  executionStepId       String          @db.Uuid
-  actionType            ApprovalActionType
-  targetReportId        String          @db.Uuid
+  id                     String             @id @default(uuid()) @db.Uuid
+  workspaceId            String             @db.Uuid
+  executionId            String             @db.Uuid
+  executionStepId        String             @db.Uuid
+  actionType             ApprovalActionType
+  targetReportId         String             @db.Uuid
   expectedReportRevision Int
-  status                ApprovalStatus  @default(pending)
-  requestedAt           DateTime        @default(now()) @db.Timestamptz(6)
-  decidedAt             DateTime?       @db.Timestamptz(6)
-  decidedById           String?         @db.Uuid
-  workspace             Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  execution             Execution       @relation(fields: [workspaceId, executionId], references: [workspaceId, id], onDelete: Cascade)
-  executionStep         ExecutionStep   @relation(fields: [workspaceId, executionStepId], references: [workspaceId, id], onDelete: Cascade)
-  targetReport          Report          @relation("ApprovalTargetReport", fields: [workspaceId, targetReportId], references: [workspaceId, id], onDelete: Restrict)
-  decidedByWorkspace    Workspace?      @relation("ApprovalWorkspaceDecider", fields: [workspaceId, decidedById], references: [id, ownerId], onDelete: Restrict)
-  pendingReport         PendingReport?
+  status                 ApprovalStatus     @default(pending)
+  requestedAt            DateTime           @default(now()) @db.Timestamptz(6)
+  decidedAt              DateTime?          @db.Timestamptz(6)
+  decidedById            String?            @db.Uuid
+  workspace              Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  execution              Execution          @relation(fields: [workspaceId, executionId], references: [workspaceId, id], onDelete: Cascade)
+  executionStep          ExecutionStep      @relation(fields: [workspaceId, executionStepId], references: [workspaceId, id], onDelete: Cascade)
+  targetReport           Report             @relation("ApprovalTargetReport", fields: [workspaceId, targetReportId], references: [workspaceId, id], onDelete: Restrict)
+  decidedByWorkspace     Workspace?         @relation("ApprovalWorkspaceDecider", fields: [workspaceId, decidedById], references: [id, ownerId], onDelete: Restrict)
+  pendingReport          PendingReport?
 
   @@unique([workspaceId, id])
   @@unique([executionStepId])
@@ -332,18 +354,18 @@ model Approval {
 }
 
 model PendingReport {
-  id                     String     @id @default(uuid()) @db.Uuid
-  workspaceId            String     @db.Uuid
-  approvalId             String     @db.Uuid
-  reportId               String     @db.Uuid
-  sourceDocumentId       String     @db.Uuid
+  id                     String    @id @default(uuid()) @db.Uuid
+  workspaceId            String    @db.Uuid
+  approvalId             String    @db.Uuid
+  reportId               String    @db.Uuid
+  sourceDocumentId       String    @db.Uuid
   expectedReportRevision Int
-  proposedContent        Json       @db.JsonB
-  createdAt              DateTime   @default(now()) @db.Timestamptz(6)
-  workspace              Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  approval               Approval   @relation(fields: [workspaceId, approvalId], references: [workspaceId, id], onDelete: Cascade)
-  report                 Report     @relation("PendingReportTarget", fields: [workspaceId, reportId], references: [workspaceId, id], onDelete: Cascade)
-  sourceDocument         Document   @relation("PendingReportSourceDocument", fields: [workspaceId, sourceDocumentId], references: [workspaceId, id], onDelete: Cascade)
+  proposedContent        Json      @db.JsonB
+  createdAt              DateTime  @default(now()) @db.Timestamptz(6)
+  workspace              Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  approval               Approval  @relation(fields: [workspaceId, approvalId], references: [workspaceId, id], onDelete: Cascade)
+  report                 Report    @relation("PendingReportTarget", fields: [workspaceId, reportId], references: [workspaceId, id], onDelete: Cascade)
+  sourceDocument         Document  @relation("PendingReportSourceDocument", fields: [workspaceId, sourceDocumentId], references: [workspaceId, id], onDelete: Cascade)
 
   @@unique([workspaceId, id])
   @@unique([workspaceId, approvalId])
@@ -352,14 +374,67 @@ model PendingReport {
 }
 
 model OutboxEvent {
-  id          String    @id @default(uuid()) @db.Uuid
-  eventKey    String    @unique
-  eventType   String
-  aggregateId String    @db.Uuid
-  payload     Json      @default("{}") @db.JsonB
-  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
-  publishedAt DateTime? @db.Timestamptz(6)
-  attemptCount Int      @default(0)
+  id           String    @id @default(uuid()) @db.Uuid
+  eventKey     String    @unique
+  eventType    String
+  aggregateId  String    @db.Uuid
+  payload      Json      @default("{}") @db.JsonB
+  createdAt    DateTime  @default(now()) @db.Timestamptz(6)
+  publishedAt  DateTime? @db.Timestamptz(6)
+  attemptCount Int       @default(0)
 
   @@index([publishedAt, createdAt])
+}
+
+model AgentExecution {
+  id          String               @id @default(uuid()) @db.Uuid
+  workspaceId String               @db.Uuid
+  createdById String               @db.Uuid
+  goal        String               @db.VarChar(4000)
+  plan        Json                 @db.JsonB
+  status      AgentExecutionStatus @default(queued)
+  errorCode   String?              @db.VarChar(80)
+  aiCallCount Int                  @default(0)
+  createdAt   DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime             @updatedAt @db.Timestamptz(6)
+  workspace   Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy   User                 @relation("AgentExecutionCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  tasks       AgentTask[]
+
+  @@unique([workspaceId, id])
+  @@index([workspaceId, status, createdAt])
+  @@index([workspaceId, createdById])
+}
+
+model AgentTask {
+  id           String                @id @default(uuid()) @db.Uuid
+  workspaceId  String                @db.Uuid
+  executionId  String                @db.Uuid
+  agentId      String                @db.VarChar(40)
+  input        Json                  @db.JsonB
+  status       AgentTaskStatus       @default(pending)
+  output       Json?                 @db.JsonB
+  errorCode    String?               @db.VarChar(80)
+  retryCount   Int                   @default(0)
+  createdAt    DateTime              @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime              @updatedAt @db.Timestamptz(6)
+  workspace    Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  execution    AgentExecution        @relation(fields: [workspaceId, executionId], references: [workspaceId, id], onDelete: Cascade)
+  dependencies AgentTaskDependency[] @relation("AgentTaskDependencyFrom")
+  dependents   AgentTaskDependency[] @relation("AgentTaskDependencyTo")
+
+  @@unique([workspaceId, executionId, id])
+  @@index([workspaceId, executionId, status])
+}
+
+model AgentTaskDependency {
+  workspaceId     String    @db.Uuid
+  executionId     String    @db.Uuid
+  taskId          String    @db.Uuid
+  dependsOnTaskId String    @db.Uuid
+  task            AgentTask @relation("AgentTaskDependencyFrom", fields: [workspaceId, executionId, taskId], references: [workspaceId, executionId, id], onDelete: Cascade)
+  dependsOn       AgentTask @relation("AgentTaskDependencyTo", fields: [workspaceId, executionId, dependsOnTaskId], references: [workspaceId, executionId, id], onDelete: Cascade)
+
+  @@id([workspaceId, executionId, taskId, dependsOnTaskId])
+  @@index([workspaceId, executionId, dependsOnTaskId])
 }

@@ -8,6 +8,7 @@ import {
   ObjectStorageError,
 } from "../src/adapters/object-storage.js";
 import {
+  assertFreeOpenRouterModel,
   assertOpenRouterPrivacySettings,
   createOpenRouterAdapter,
   OpenRouterError,
@@ -51,6 +52,10 @@ describe("adapter boundaries", () => {
   });
 
   it("keeps OpenRouter privacy exceptions opt-in and development-only", () => {
+    expect(() => assertFreeOpenRouterModel("provider/model:free")).not.toThrow();
+    expect(() => assertFreeOpenRouterModel("provider/paid-model")).toThrow(
+      /must select a free model/,
+    );
     expect(parseOpenRouterAllowNonZdr(undefined)).toBe(false);
     expect(parseOpenRouterAllowNonZdr("false")).toBe(false);
     expect(parseOpenRouterAllowNonZdr("true")).toBe(true);
@@ -106,7 +111,9 @@ describe("adapter boundaries", () => {
         ...validEnvironment,
         OPENROUTER_ALLOW_DATA_COLLECTION: "true",
       }),
-    ).toThrow(/OPENROUTER_ALLOW_DATA_COLLECTION requires OPENROUTER_ALLOW_NON_ZDR=true/);
+    ).toThrow(
+      /OPENROUTER_ALLOW_DATA_COLLECTION requires OPENROUTER_ALLOW_NON_ZDR=true/,
+    );
   });
 
   it("creates opaque, workspace-scoped storage keys without file names", () => {
@@ -279,7 +286,7 @@ describe("adapter boundaries", () => {
       return new Response(
         JSON.stringify({ choices: [{ message: { content: '{"value":"ok"}' } }] }),
         { status: 200 },
-        );
+      );
     });
 
     await expect(

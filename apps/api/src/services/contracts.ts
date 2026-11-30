@@ -2,6 +2,7 @@ import type {
   ApprovalDetailDto,
   ApprovalDto,
   ApprovalDecisionRequest,
+  AgentExecutionStatusResponse,
   DocumentDto,
   DocumentUploadIntent,
   DocumentUploadRequest,
@@ -135,4 +136,17 @@ export interface ApprovalService {
     approvalId: string,
     input: ApprovalDecisionRequest,
   ): Promise<ApprovalDto>;
+}
+
+export interface AgentExecutionService {
+  create(
+    userId: string,
+    workspaceId: string,
+    goal: string,
+  ): Promise<AgentExecutionStatusResponse>;
+  get(
+    userId: string,
+    workspaceId: string,
+    executionId: string,
+  ): Promise<AgentExecutionStatusResponse | null>;
 }

@@ -1,11 +1,14 @@
 openapi: 3.1.0
 info:
   title: FlowPilot AI API
-  version: 1.0.0
+  version: 2.0.0
   description: >
-    Same-origin REST API for authenticated, creator-owned workspaces.
-    All workspace paths enforce owner authorization and database row-level
-    security. AI-generated definitions are proposals until validated and saved.
+    Target phased contract for FlowPilot AI. Phase A changes registration;
+    Phase B adds bounded agent executions; Phase C adds support analyses and
+    reply drafts; Phase D adds team membership. Planned operations are not
+    implemented until their phase is approved and delivered. Existing workflow
+    APIs remain available under Advanced. Tenant isolation and server-side
+    authorization remain mandatory.
 servers:
   - url: /api/v1
 security:
@@ -35,7 +38,8 @@ paths:
     post:
       operationId: register
       security: []
-      summary: Register an account
+      summary: Register an account; login is a separate step
+      description: Phase A target. Creates the account without an authenticated session or Set-Cookie response.
       requestBody:
         required: true
         content:
@@ -44,11 +48,7 @@ paths:
               $ref: '#/components/schemas/RegisterRequest'
       responses:
         '201':
-          description: Account created and signed in
-          headers:
-            Set-Cookie:
-              schema:
-                type: string
+          description: Account created; user is not signed in
           content:
             application/json:
               schema:
@@ -136,7 +136,8 @@ paths:
   /workspaces:
     get:
       operationId: listWorkspaces
-      summary: List workspaces owned by the current user
+      summary: List workspaces accessible to the current user
+      description: Owner-only in the current baseline; membership-aware in Phase D.
       responses:
         '200':
           description: Owned workspaces
@@ -215,7 +216,8 @@ paths:
           $ref: '#/components/responses/NotFound'
     post:
       operationId: createDocumentUpload
-      summary: Create a document record and short-lived private upload URL
+      summary: Create a document record and API upload path
+      description: The returned path accepts raw bytes at this API; the API forwards them to private Cloudinary storage server-side.
       requestBody:
         required: true
         content:
@@ -237,6 +239,44 @@ paths:
           $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/Unavailable'
+  /workspaces/{workspaceId}/documents/{documentId}/upload:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/DocumentId'
+    put:
+      operationId: uploadDocumentBytes
+      summary: Upload raw document bytes to the API
+      description: The API validates the body and forwards it to private Cloudinary storage; this is not a browser-direct Cloudinary URL.
+      requestBody:
+        required: true
+        content:
+          application/pdf:
+            schema:
+              type: string
+              format: binary
+          application/vnd.openxmlformats-officedocument.wordprocessingml.document:
+            schema:
+              type: string
+              format: binary
+          text/plain:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '202':
+          description: Upload stored and validation queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          description: Unsupported content type
+        '422':
+          $ref: '#/components/responses/InvalidInput'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /workspaces/{workspaceId}/documents/{documentId}/complete:
     parameters:
       - $ref: '#/components/parameters/WorkspaceId'
@@ -636,6 +676,360 @@ paths:
                 $ref: '#/components/schemas/Report'
         '404':
           $ref: '#/components/responses/NotFound'
+  /workspaces/{workspaceId}/agent-executions:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    post:
+      operationId: createAgentExecution
+      summary: Submit a goal to the bounded registered-agent orchestrator
+      description: Phase B target; only registered agents and validated plans are accepted.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 16
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentExecutionRequest'
+      responses:
+        '202':
+          description: Validated execution queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentExecution'
+        '422':
+          $ref: '#/components/responses/InvalidInput'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    get:
+      operationId: listAgentExecutions
+      summary: List workspace agent executions
+      description: Phase B target; results contain status metadata, not prompts or private task content.
+      responses:
+        '200':
+          description: Agent executions, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AgentExecution'
+  /workspaces/{workspaceId}/agent-executions/{executionId}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - name: executionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getAgentExecution
+      summary: Get agent execution and handoff status
+      description: Phase B target; private inputs/outputs are returned only to an authorized workspace user.
+      responses:
+        '200':
+          description: Execution with task status, dependencies, and validated outputs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentExecution'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /workspaces/{workspaceId}/analyses:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    post:
+      operationId: createSupportAnalysis
+      summary: Start a complaint and FAQ support analysis
+      description: Phase C target. Creates findings, draft replies, and a report; never sends a reply.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupportAnalysisRequest'
+      responses:
+        '202':
+          description: Support analysis queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportAnalysis'
+        '422':
+          $ref: '#/components/responses/InvalidInput'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /workspaces/{workspaceId}/analyses/{analysisId}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - name: analysisId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getSupportAnalysis
+      summary: Get analysis progress, report, evidence, and draft replies
+      description: Phase C target; all content is workspace-scoped.
+      responses:
+        '200':
+          description: Analysis result and reply drafts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportAnalysis'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /workspaces/{workspaceId}/analyses/{analysisId}/replies/{replyId}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - name: analysisId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: replyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      operationId: updateReplyDraft
+      summary: Edit a reply draft
+      description: Phase C target; Member/Admin only after Phase D role enforcement.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [content]
+              properties:
+                content:
+                  type: string
+                  minLength: 1
+                  maxLength: 10000
+      responses:
+        '200':
+          description: Updated draft revision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReplyDraft'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidInput'
+  /workspaces/{workspaceId}/analyses/{analysisId}/replies/{replyId}/decision:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - name: analysisId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: replyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: decideReplyDraft
+      summary: Approve or reject a reply draft revision
+      description: Phase C/D target. Reviewer/Admin only in Phase D; records actor and time.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decision, revision]
+              properties:
+                decision:
+                  type: string
+                  enum: [approved, rejected]
+                revision:
+                  type: integer
+                  minimum: 1
+      responses:
+        '200':
+          description: Decision recorded for the specified revision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReplyDecision'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /workspaces/{workspaceId}/members:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      operationId: listWorkspaceMembers
+      summary: List workspace members
+      description: Phase D target; Admin-only management data, tenant scoped.
+      responses:
+        '200':
+          description: Members and their roles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WorkspaceMember'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /workspaces/{workspaceId}/invites:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      operationId: listWorkspaceInvites
+      summary: List active workspace invitations
+      description: Phase D target; Admin-only.
+      responses:
+        '200':
+          description: Active invitations without raw tokens
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WorkspaceInvite'
+    post:
+      operationId: createWorkspaceInvite
+      summary: Create a copyable, single-use invitation link
+      description: Phase D target; hashes token at rest, binds normalized email and role, and does not send email.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWorkspaceInviteRequest'
+      responses:
+        '201':
+          description: Invitation created; raw link returned once
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedWorkspaceInvite'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/InvalidInput'
+  /workspaces/{workspaceId}/invites/{inviteId}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - name: inviteId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      operationId: revokeWorkspaceInvite
+      summary: Revoke an unused invitation
+      description: Phase D target; Admin-only.
+      responses:
+        '204':
+          description: Invitation revoked
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /workspaces/{workspaceId}/members/{memberId}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - name: memberId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      operationId: changeWorkspaceMemberRole
+      summary: Change a member's role
+      description: Phase D target; Admin-only; the last Admin cannot be demoted.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [role]
+              properties:
+                role:
+                  type: string
+                  enum: [admin, member, reviewer]
+      responses:
+        '200':
+          description: Role updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceMember'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    delete:
+      operationId: removeWorkspaceMember
+      summary: Remove a workspace member
+      description: Phase D target; Admin-only; the last Admin cannot be removed and access is revoked immediately.
+      responses:
+        '204':
+          description: Member removed
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /workspace-invites/accept:
+    post:
+      operationId: acceptWorkspaceInvite
+      summary: Accept a single-use invitation for the signed-in email
+      description: Phase D target; rejects expired, revoked, used, or email-mismatched links.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token:
+                  type: string
+                  minLength: 32
+                  maxLength: 256
+      responses:
+        '201':
+          description: Membership created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceMember'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   securitySchemes:
     AccessTokenCookie:
@@ -687,7 +1081,7 @@ components:
           schema:
             $ref: '#/components/schemas/ApiError'
     TooLarge:
-      description: File exceeds the 20 MB limit
+      description: File exceeds the 4,000,000-byte Vercel request-body limit
       content:
         application/json:
           schema:
@@ -717,6 +1111,12 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ApiError'
+    Forbidden:
+      description: Authenticated user lacks the required workspace role
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
   schemas:
     ApiError:
       type: object
@@ -737,8 +1137,16 @@ components:
     RegisterRequest:
       type: object
       additionalProperties: false
-      required: [email, password]
+      required: [firstName, lastName, email, password]
       properties:
+        firstName:
+          type: string
+          minLength: 1
+          maxLength: 80
+        lastName:
+          type: string
+          minLength: 1
+          maxLength: 80
         email:
           type: string
           format: email
@@ -758,11 +1166,19 @@ components:
     User:
       type: object
       additionalProperties: false
-      required: [id, email]
+      required: [id, firstName, lastName, email]
       properties:
         id:
           type: string
           format: uuid
+        firstName:
+          type: [string, 'null']
+          maxLength: 80
+          description: Null only for legacy accounts that have not provided a name.
+        lastName:
+          type: [string, 'null']
+          maxLength: 80
+          description: Null only for legacy accounts that have not provided a name.
         email:
           type: string
           format: email
@@ -805,20 +1221,23 @@ components:
         byteSize:
           type: integer
           minimum: 1
-          maximum: 20000000
+          maximum: 4000000
     DocumentUploadIntent:
       type: object
       additionalProperties: false
-      required: [document, uploadUrl, expiresAt]
+      required: [document, uploadUrl, expiresAt, maxUploadBytes]
       properties:
         document:
           $ref: '#/components/schemas/Document'
         uploadUrl:
           type: string
-          format: uri
+          description: Relative API path for raw bytes; the API forwards the upload to private Cloudinary storage.
         expiresAt:
           type: string
           format: date-time
+        maxUploadBytes:
+          type: integer
+          maximum: 4000000
     Document:
       type: object
       additionalProperties: false
@@ -1230,3 +1649,246 @@ components:
           type: integer
         content:
           $ref: '#/components/schemas/ReportContent'
+    AgentExecutionRequest:
+      type: object
+      additionalProperties: false
+      required: [goal]
+      properties:
+        goal:
+          type: string
+          minLength: 1
+          maxLength: 10000
+    AgentExecution:
+      type: object
+      additionalProperties: false
+      required: [id, workspaceId, status, createdAt, tasks]
+      properties:
+        id:
+          type: string
+          format: uuid
+        workspaceId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [queued, running, succeeded, partial, failed, cancelled]
+        createdAt:
+          type: string
+          format: date-time
+        tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/AgentTaskStatus'
+    AgentTaskStatus:
+      type: object
+      additionalProperties: false
+      required: [id, agentId, status, dependencies, retryCount]
+      properties:
+        id:
+          type: string
+          format: uuid
+        agentId:
+          type: string
+          minLength: 1
+          maxLength: 80
+        status:
+          type: string
+          enum: [pending, ready, running, succeeded, failed, blocked, skipped]
+        dependencies:
+          type: array
+          items:
+            type: string
+            format: uuid
+        output:
+          type: object
+          description: Present only after registered output-schema validation.
+        errorCode:
+          type: string
+          pattern: '^[A-Z0-9_]{1,64}$'
+        retryCount:
+          type: integer
+          minimum: 0
+          maximum: 1
+    SupportAnalysisRequest:
+      type: object
+      additionalProperties: false
+      required: [goal, complaintDocumentIds, faqDocumentId]
+      properties:
+        goal:
+          type: string
+          minLength: 1
+          maxLength: 10000
+        complaintDocumentIds:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            type: string
+            format: uuid
+        faqDocumentId:
+          type: string
+          format: uuid
+    SupportAnalysis:
+      type: object
+      additionalProperties: false
+      required: [id, workspaceId, status, createdAt, replies]
+      properties:
+        id:
+          type: string
+          format: uuid
+        workspaceId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [queued, running, completed, partial, failed]
+        createdAt:
+          type: string
+          format: date-time
+        replies:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReplyDraft'
+        report:
+          $ref: '#/components/schemas/SupportReport'
+    SupportReport:
+      type: object
+      additionalProperties: false
+      required: [findings, incompleteTasks]
+      properties:
+        findings:
+          type: array
+          items:
+            type: string
+        incompleteTasks:
+          type: array
+          items:
+            type: string
+        failedTasks:
+          type: array
+          items:
+            type: string
+    ReplyDraft:
+      type: object
+      additionalProperties: false
+      required: [id, content, evidence, status, revision]
+      properties:
+        id:
+          type: string
+          format: uuid
+        content:
+          type: string
+        evidence:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [documentId, quote]
+            properties:
+              documentId:
+                type: string
+                format: uuid
+              quote:
+                type: string
+              locator:
+                type: string
+        status:
+          type: string
+          enum: [draft, approved, rejected]
+        revision:
+          type: integer
+          minimum: 1
+    ReplyDecision:
+      type: object
+      additionalProperties: false
+      required: [id, replyDraftId, revision, decision, decidedById, decidedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        replyDraftId:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          minimum: 1
+        decision:
+          type: string
+          enum: [approved, rejected]
+        decidedById:
+          type: string
+          format: uuid
+        decidedAt:
+          type: string
+          format: date-time
+    WorkspaceRole:
+      type: string
+      enum: [admin, member, reviewer]
+    WorkspaceMember:
+      type: object
+      additionalProperties: false
+      required: [userId, email, role, createdAt]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/WorkspaceRole'
+        createdAt:
+          type: string
+          format: date-time
+    CreateWorkspaceInviteRequest:
+      type: object
+      additionalProperties: false
+      required: [email, role]
+      properties:
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/WorkspaceRole'
+    WorkspaceInvite:
+      type: object
+      additionalProperties: false
+      required: [id, email, role, expiresAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/WorkspaceRole'
+        expiresAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type: [string, 'null']
+          format: date-time
+        usedAt:
+          type: [string, 'null']
+          format: date-time
+    CreatedWorkspaceInvite:
+      type: object
+      additionalProperties: false
+      required: [id, email, role, expiresAt, inviteUrl]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/WorkspaceRole'
+        expiresAt:
+          type: string
+          format: date-time
+        inviteUrl:
+          type: string
+          format: uri
+          description: Raw single-use link returned once; never stored or logged.

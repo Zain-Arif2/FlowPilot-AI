@@ -1,65 +1,65 @@
-# Implementation Plan: Workflow Automation MVP
+# Implementation Plan: Multi-Agent Support Analysis
 
-**Branch**: `001-workflow-automation` | **Date**: 2026-11-24 | **Spec**: [spec.md](./spec.md)
+**Branch**: `feat/agents` | **Date**: 2026-11-24 | **Spec**: [spec.md](./spec.md)
 
-**Input**: Feature specification from `specs/001-workflow-automation/spec.md`
+**Updated**: 2026-11-27
 
 ## Summary
 
-Build a TypeScript monorepo with a Next.js workflow-builder UI, an Express
-business API, and a BullMQ worker. The API validates user and AI data through
-shared Zod schemas, enforces workspace ownership in both application logic and
-PostgreSQL RLS, and persists run state in Neon. Documents and extracted text
-use Cloudinary for server-side storage with workspace-prefixed public IDs,
-authenticated signed access, and authenticated asset deletion. OpenRouter
-returns structured workflow and analysis results; only a server-owned, validated
-tool registry can perform actions. PostgreSQL-backed execution state and an
-outbox make queue delivery, retries, approval pauses, and document deletion
-recoverable.
+Extend the existing FlowPilot AI application rather than replacing it. First
+fix registration and dialog focus; next add a bounded, typed agent foundation
+on the existing Express, Prisma, Neon, Upstash/BullMQ, and OpenRouter services.
+Then build a plain-language complaint/FAQ analysis journey and finally add
+team membership. Keep the existing React Flow workflow editor and its
+execution/history/report features available under Advanced.
 
 ## Technical Context
 
 **Language/Version**: TypeScript in strict mode for web, API, worker, and shared
 packages; Node.js 24 LTS.
 
-**Primary Dependencies**: Next.js App Router, Express.js, Prisma, Zod,
-`@xyflow/react`, `pdfjs-dist`, Mammoth, OpenRouter API, BullMQ, Redis, Vitest,
-and Supertest.
+**Primary Dependencies**: The repository uses pnpm workspaces with Next.js App
+Router, Express.js, Prisma, Zod, `@xyflow/react`, `pdfjs-dist`, Mammoth,
+OpenRouter API, BullMQ, Redis, Vitest, and Supertest.
 
-**Storage**: Neon PostgreSQL for application data; Redis for BullMQ; Cloudinary
-for source documents, derived extracted text, and execution artifacts (workspace-
-prefixed public IDs, authenticated signed URLs, server-side upload, and
-authenticated asset deletion). Use separately provisioned non-production hosted
-services for integration tests; never use production resources for test runs.
+**Storage**: Existing Neon PostgreSQL, Upstash Redis/BullMQ, and Cloudinary
+integration. Keep uploaded documents private and workspace-scoped. The upload
+cap is 4,000,000 bytes because of the Vercel request-body limit. The inspected
+shared schema/config enforce this cap while the worker parser allows larger
+files; Phase C must ensure no other layer implies or accepts a larger
+end-to-end upload. Use only isolated non-production services for integration
+tests.
 
 **Testing**: Vitest unit tests, Supertest API tests, PostgreSQL/Redis/Cloudinary
 integration tests, strict TypeScript checking, and the acceptance walkthrough
 in [quickstart.md](./quickstart.md).
 
-**Target Platform**: Browser client plus separately run Node.js web, API, and
-worker processes using npm scripts. The application does not require Docker.
-Production hosting and object-store vendor are deployment choices; Neon is the
-hosted PostgreSQL service.
+**Target Platform**: Preserve the existing Vercel configuration: Next.js web
+service, Express API container using the existing `Dockerfile.api`, and
+BullMQ worker daemon using the existing `Dockerfile.worker`. Keep both existing
+Dockerfiles; do not add another Docker setup or move long-running worker work
+into the web/API request lifecycle.
 
 **Project Type**: TypeScript monorepo web application: frontend, REST API,
 background worker, and shared contracts/database packages.
 
-**Performance Goals**: Meet SC-001 through SC-006 in the feature spec,
-including 95% of valid documents up to 20 MB/100 pages producing a report
-within 3 minutes and users finding run status within 30 seconds. AI-provider
-latency is included in end-to-end measurements.
+**Performance Goals**: Meet the new first-use, plan validation, quota, role
+enforcement, and evidence-traceability criteria in [spec.md](./spec.md).
+Provider compatibility and response latency are not assumed from mocked tests.
 
-**Constraints**: English-only MVP; PDF, DOCX, and TXT up to 20 MB and 100 pages;
-no OCR, external application connectors, team invitations, public report
-publishing, loops, or user-authored code. Every graph action is predefined.
-Replacing an existing report pauses for owner approval. Removing a document
-deletes source and report content while retaining only content-free run/error
-metadata.
+**Constraints**: Follow phases A → B → C → D. Use free OpenRouter models only,
+cap the shared key at 20 requests/minute and 50/day, batch context, cap each
+execution to 5 AI calls, limit plans to 4 tasks and dependency depth 3, and
+allow at most one retry per task. Never execute LLM-generated code or use shell,
+open network access, or unregistered tools. No external reply sending or email
+service. Keep auth, ownership, tenant isolation, RLS, and current production
+privacy settings. The pnpm migration preserves current-main API/runtime and
+Vercel settings.
 
-**Scale/Scope**: One owner per workspace, multiple workspaces per user, and a
-bounded workflow DAG (maximum 25 nodes and 60 edges). No production concurrency
-or availability SLA is specified; deployment capacity targets require load
-testing before production.
+**Scale/Scope**: Existing workspace-owner behavior remains until Phase D. Phase
+D adds Admin/Member/Reviewer membership, expiring invitations, and membership-
+aware RLS. Existing workflows remain bounded DAGs (maximum 25 nodes and 60
+edges); the agent plan has its separate lower bounds above.
 
 ## Constitution Check
 
@@ -68,17 +68,19 @@ testing before production.
 | Principle | Gate |
 |---|---|
 | Modular architecture | **PASS** — one web app, one API, one worker, and only shared contracts/database packages; no per-domain services. |
-| Privacy and workspace isolation | **PASS** — ownership checks, workspace-scoped repositories, RLS, Cloudinary workspace-prefixed private assets with authenticated access and deletion, and outbox-driven cleanup. |
-| Validate trust boundaries | **PASS** — Zod validation for requests, graph definitions, tool arguments, uploads, and AI outputs. |
-| Approved AI tooling | **PASS** — fixed typed action registry; no model-generated code or dynamic capabilities. |
-| Human approval | **PASS** — report replacement is persisted as pending and cannot commit before an owner decision. |
+| Privacy and workspace isolation | **PASS for current owner-only baseline** — ownership checks, workspace-scoped repositories, RLS, private Cloudinary assets, and outbox cleanup exist. Membership-aware roles/RLS are Phase D work, not implemented. |
+| Validate trust boundaries | **PASS for current APIs/workflows** — Zod validation exists; agent plan/handoff schemas and support evidence validation are Phase B/C work. |
+| Approved AI tooling | **PASS for current fixed workflow actions** — no agent registry exists yet; Phase B must use only code-registered agents/tools and must never execute generated code. |
+| Human approval | **PASS for existing report replacement** — reply-draft decisions and team attribution are Phase C/D work. |
 | TypeScript and conventions | **PASS** — strict TypeScript across all app code, shared inferred types, and documented `any` exceptions only. |
-| Automated tests | **PASS** — unit, API, tenant-isolation, worker, and acceptance coverage is specified. |
-| Reliability and observability | **PASS** — persisted state, transactional outbox, bounded retries, idempotency, and content-free structured events. |
+| Automated tests | **PASS for existing tested paths, not the new phases** — Phase A-D tests are required before marking their tasks complete. |
+| Reliability and observability | **PASS for existing workflow execution** — Phase B must extend persisted state, outbox, bounded retries, and content-free logging to agent handoffs. |
 | Performance and scalability | **PASS** — document and graph bounds are explicit; stateless API and queue workers can scale independently. |
-| Simplicity | **PASS** — no external connectors, OCR, team roles, arbitrary code, or microservice-per-domain design. |
+| Simplicity | **PASS** — extend the existing API/worker/database; no new services, provider, connector, arbitrary code, or package manager. |
 
-No constitution violations require an exception.
+No requested behavior conflicts with the constitution. The existing plan's
+claim that every future gate already passes is not evidence; Phase B/D remain
+unbuilt and must be checked against the constitution when implemented.
 
 ## Project Structure
 
@@ -92,7 +94,7 @@ specs/001-workflow-automation/
 ├── quickstart.md
 ├── contracts/
 │   └── openapi.yaml
-└── tasks.md                 # Created by /speckit-tasks, not by this command
+└── tasks.md                 # Existing historical task ledger plus phased roadmap
 ```
 
 ### Source Code
@@ -105,10 +107,12 @@ apps/
 │   │   ├── auth/
 │   │   ├── workspaces/
 │   │   ├── documents/
+│   │   ├── support-dashboard/           # Phase C Home and three-step wizard
+│   │   ├── team/                        # Phase D workspace membership UI
 │   │   ├── workflow-builder/            # React Flow client components
 │   │   ├── executions/
 │   │   └── reports/
-│   ├── src/lib/api/                     # Same-origin API client
+│   ├── src/lib/api.ts                   # Same-origin API client
 │   └── tests/
 ├── api/
 │   ├── src/server.ts
@@ -121,7 +125,12 @@ apps/
 │   │   ├── workflows/
 │   │   ├── executions/
 │   │   ├── approvals/
-│   │   └── reports/
+│   │   ├── reports/
+│   │   ├── agent-executions/            # Phase B orchestration API
+│   │   ├── analyses/                    # Phase C support-analysis API
+│   │   ├── replies/                     # Phase C/D draft decisions
+│   │   ├── workspace-members/           # Phase D role management
+│   │   └── workspace-invites/           # Phase D hashed invite links
 │   ├── src/adapters/                    # OpenRouter and object storage
 │   └── tests/
 └── worker/
@@ -130,11 +139,14 @@ apps/
     ├── src/processors/                  # Validate documents and run workflows
     ├── src/workflow/                    # DAG runner and state transitions
     ├── src/tools/                       # Fixed, typed action registry
+    ├── src/agents/                      # Phase B registered agent definitions
     └── tests/
 packages/
 ├── shared/
 │   └── src/
 │       ├── schemas/                     # Zod schemas and inferred types
+│       │   ├── agents.ts                # Phase B plan/handoff contracts
+│       │   └── support-analysis.ts      # Phase C analysis/draft contracts
 │       ├── workflow/                    # Graph validation and condition types
 │       ├── api/                         # Stable error/request contracts
 │       └── index.ts
@@ -147,29 +159,102 @@ packages/
         ├── tenant-transaction.ts
         └── repositories/
 package.json
-package-lock.json
+pnpm-lock.yaml
+pnpm-workspace.yaml
 tsconfig.base.json
 ```
 
-**Structure Decision**: The repository has no application code or package
-manifest. Start with an npm Workspaces monorepo. Keep domain modules inside one
-Express API and one worker process; share only runtime schemas/types and the
-Prisma data package. React Flow is isolated to the web feature module and its
-serialized graph is validated again by the API/worker.
+**Structure Decision**: This repository already contains the npm Workspaces
+monorepo, Next.js app, Express API, BullMQ worker, shared Zod package, Prisma
+models/repositories, and React Flow builder. Extend these boundaries rather
+than scaffolding a replacement. Keep agent definitions and the tool allowlist
+in code; persist execution/task state in the existing database and use the
+existing outbox/BullMQ delivery path.
+
+## pnpm Migration
+
+The package-manager migration uses pnpm 12.24.0, `pnpm-workspace.yaml`,
+`workspace:*` internal dependencies, an explicit build-script allowlist, a
+frozen lockfile, pnpm CI, and pnpm commands in scripts and existing Dockerfiles.
+Only package-manager changes from commit `a1e508e` were ported; its old
+`server.mjs`, runtime changes, and old `vercel.json` API settings were excluded.
+The current-main API and worker entry points, existing Dockerfiles, and Vercel
+API/worker configuration remain in place.
+
+## Delivery Phases
+
+1. **A — Registration and focus fixes**: persist first/last name; registration
+   creates an account but no session and routes to login. The focus jump's
+   root cause is the inline `onClose` callback changing identity on each parent
+   render while the Dialog focus effect depends on it; effect cleanup restores
+   focus and the rerun focuses the dialog again. Stabilize the callback/effect
+   lifecycle without dropping focus restoration or keyboard trapping.
+2. **B — Agent foundation**: implement the typed registry, validated planner,
+   dependency-aware delegation, durable handoffs, bounded retries/budgets,
+   tool permissions, and mocked integration proof. Do not implement the Phase
+   C dashboard/support workflow or Phase D team workspace.
+3. **C — Customer support flow and simple dashboard**: compose complaint/FAQ
+   inputs into bounded calls, findings, cited draft replies, and a report;
+   replace the main path with the three-screen wizard. Keep existing workflow
+   features accessible under Advanced. Keep the end-to-end upload cap at
+   4,000,000 bytes across API, worker, UI, tests, and contract.
+4. **D — Team workspace**: add membership, role enforcement, invites,
+   workspace switching/team UI, decision attribution, and membership-aware
+   RLS. Map existing workspace owner to Admin.
+
+The existing workflow UI/execution remains supported throughout. Each phase
+has an independent test and acceptance checkpoint in [tasks.md](./tasks.md).
+
+## Agent Orchestration Design (Phase B)
+
+- `AgentDefinition` is a code-owned registry entry: stable ID, name, role,
+  instructions, Zod input/output schemas, allowed tool IDs, and enabled status.
+  Model output cannot add agents, tools, permissions, or instructions.
+- The orchestrator accepts a bounded user goal, makes one structured planning
+  call, validates the plan against registered IDs and a strict DAG schema, then
+  persists `AgentExecution`, `AgentTask`, and dependency rows before queueing.
+  It delegates only tasks whose dependencies succeeded, validates every input
+  and output, persists safe errors, and reports blocked/failed/incomplete tasks
+  rather than inventing successful results.
+- `Research` reads only explicitly approved knowledge sources; if none are
+  available it reports that limitation. `Response` produces a draft and has no
+  send tool. `Reporting` reports completed, failed, and incomplete tasks.
+- Handoffs use task ID, execution ID, registered agent ID, validated input,
+  dependency references, status, validated output or sanitized error, and retry
+  count. Database state is authoritative. Reuse the current PostgreSQL
+  transaction/outbox and BullMQ infrastructure with identifier-only jobs; do
+  not put document text, prompts, draft/report content, or secrets in queue
+  payloads or logs.
+- Initial conservative limits: maximum dependency depth 3, 4 tasks per plan,
+  1 retry per task, and 5 OpenRouter calls per execution (including planning
+  and retries). Reject a plan that cannot fit its remaining call budget.
+- Use a shared Redis-backed provider-key budget of 20 calls per rolling minute
+  and 50 calls per UTC day across all users/workspaces. The existing per-user
+  API rate limits do not enforce this provider-wide quota. Batch related
+  context before requesting output; honor 429/Retry-After within the execution
+  budget or surface a retryable limit error. Never bypass production privacy
+  settings to make a model available.
+- Tool registry entries are explicit, with strict Zod input/output schemas,
+  workspace/role authorization, and per-call timeouts. No shell, eval,
+  arbitrary code, open network access, or dynamically registered capability.
+  Sensitive actions stop for human approval.
 
 ## Architecture Overview
 
 ### Request and API architecture
 
-- Next.js renders the authentication/workspace shell and client-side React Flow
-  editor. Browser requests use same-origin `/api/v1/*` routing to Express,
-  avoiding browser-held database credentials and cross-site session cookies.
+- Next.js owns the main user experience and same-origin `/api/v1/*` requests.
+  Phase C's simple support dashboard is the default path; the existing
+  React Flow editor and workflow execution screens remain under Advanced.
+  Browser code never receives database or provider credentials.
 - Express owns the versioned REST API, JWT authentication checks,
   workspace authorization, file-upload intents, workflow validation, OpenRouter
   requests, and database transactions. A centralized error mapper returns
   stable error codes and a request ID without stack traces or private payloads.
 - The API contract is [contracts/openapi.yaml](./contracts/openapi.yaml).
-  Shared Zod schemas are the runtime source of truth; OpenAPI changes must be
+  It describes the target, phased contract; endpoints marked planned are not
+  implemented until their phase is approved and delivered. Shared Zod schemas
+  are the runtime source of truth; contract changes must be explicit and
   reviewed with those schemas.
 - Workflow updates use an expected revision to reject stale edits. Run creation
   requires an `Idempotency-Key`; IDs in a URL never substitute for ownership
@@ -177,7 +262,12 @@ serialized graph is validated again by the API/worker.
 
 ### AI integration
 
-1. The proposal endpoint accepts a bounded prompt and optional ready
+The existing workflow-proposal and document-analysis path remains available
+under Advanced. New orchestration uses the Phase B agent registry and execution
+budget above; support-specific complaint/FAQ composition and draft evidence
+belong to Phase C.
+
+1. The existing proposal endpoint accepts a bounded prompt and optional ready
    `documentId`; it verifies owner scope and sends only the prompt/context
    needed to propose a workflow to an allowlisted OpenRouter model. Document
    analysis happens in its own validated workflow step.
@@ -241,11 +331,16 @@ serialized graph is validated again by the API/worker.
 
 - Prisma repositories accept an authenticated user context and, for tenant
   data, a verified workspace context. Every workspace-owned table has RLS;
-  policies default deny when transaction-local context is missing. Runtime DB
-  roles do not own tables or bypass RLS; migrations use a separate role.
+  policies default deny when transaction-local context is missing. Until Phase
+  D the authorization predicate is workspace owner; Phase D changes it to
+  active membership while retaining RLS and server-side role checks. Runtime
+  DB roles do not own tables or bypass RLS; migrations use a separate role.
 - Use one shared Prisma client per long-running API/worker process. Runtime
   services use Neon's pooled endpoint; migrations use the direct endpoint.
   Tenant setting, RLS-protected queries, and writes stay in one transaction.
+- Phase A adds required first/last name to User and registration input.
+  Registration creates the account without issuing cookies; the browser routes
+  to login, where the normal login flow issues tokens.
 - Use Argon2id for passwords and HS256 JWTs stored in `HttpOnly` cookies:
   short-lived access JWTs (`10`–`15` minutes) and long-lived refresh JWTs
   (`7`–`30` days) whose SHA-256 hashes and rotation families are persisted in
@@ -261,6 +356,9 @@ serialized graph is validated again by the API/worker.
   workspace-prefixed public-ID scheme. Parsing runs in the worker with size,
   time, and memory bounds. Scanned PDFs without text, encrypted files, and
   corrupt files fail clearly; OCR is out of scope.
+- The end-to-end upload cap is 4,000,000 bytes because of the Vercel
+  request-body limit. Phase C aligns schema/config/parser/API/UI/tests to this
+  limit; the worker's larger parser capacity does not raise the HTTP upload cap.
 - PDF files use native page count; DOCX/TXT use a fixed 300,000-character
   extracted-text budget as the equivalent of the spec's 100-page cap.
 - Document removal revokes access immediately, deletes linked report and
@@ -273,7 +371,9 @@ serialized graph is validated again by the API/worker.
 
 - Vitest unit tests cover workflow graph validation, Zod schemas, branch
   evaluation, safe-retry policy, authorization decisions, and AI response
-  parsing using deterministic fixtures.
+  parsing using deterministic fixtures. Phase B adds mocked agent registration,
+  plan validation, dependency scheduling, handoffs, tool authorization,
+  malformed responses, failures/retries, and provider budget/429 tests.
 - Supertest runs the Express app in-process for authentication, request
   validation, stable errors, owner/workspace checks, and endpoint contracts.
 - Integration tests use isolated non-production PostgreSQL with the same RLS
@@ -281,13 +381,16 @@ serialized graph is validated again by the API/worker.
   credentials (guarded by `FLOWPILOT_TEST_CONFIRM_NON_PRODUCTION`). Verify
   cross-workspace denial, duplicate job delivery, worker restart recovery,
   approval pause/resume, safe retry, and document deletion including Cloudinary
-  asset cleanup.
+  asset cleanup. Phase D adds multi-role permissions, membership changes,
+  invitation lifecycle, immediate revocation, and cross-workspace isolation.
 - A small evaluation set checks OpenRouter output quality and the spec's
   document success criteria; it is opt-in and not part of deterministic unit
   tests.
-- Run web, API, and worker as separate Node.js processes with npm workspace
-  scripts. Supply credentials at runtime through environment variables or a
-  secret manager; do not store credentials in source control.
+- Production remains the current Vercel deployment in `vercel.json`: web
+  service, API container (`Dockerfile.api`), and BullMQ worker daemon
+  (`Dockerfile.worker`). Retain those Dockerfiles and deployment boundaries.
+  Supply credentials at runtime through environment variables or a secret
+  manager; do not store credentials in source control.
 
 ## Complexity Tracking
 

@@ -2,27 +2,42 @@
 
 ## Context
 
-The feature specification and TypeScript constitution define the product scope
-and primary stack. The repository currently contains no application source or
-dependency manifests, so this plan establishes a TypeScript monorepo rather than
-adapting an existing codebase.
+The existing repository uses pnpm workspaces and contains a TypeScript
+application: Next.js web, Express API, BullMQ worker, Prisma/Neon, Upstash Redis,
+Cloudinary, OpenRouter, and React Flow. This update extends the current
+implementation; documentation is not treated as proof of behavior. The
+inspected source is the baseline for the phased roadmap.
 
 ## Decisions
 
 ### Monorepo and service boundaries
 
-- **Decision**: Use one TypeScript monorepo with a Next.js web app, one Express
-  API, one BullMQ worker, and small shared `contracts` and `db` packages.
-- **Rationale**: The browser builder, synchronous API operations, and durable
+- **Decision**: Retain the existing TypeScript monorepo boundaries: a Next.js
+  web app, one Express API, one BullMQ worker, and the existing shared Zod and
+  Prisma packages. Use pnpm workspaces as the package manager.
+- **Rationale**: The existing browser, synchronous API operations, and durable
   document/workflow jobs have distinct runtime needs. A single API and worker
   avoid turning MVP domains into separate services while preserving a deployable
   boundary for queued execution.
-- **Alternatives considered**: A single Next.js server for all business logic
-  would couple the specified Express API and long-running jobs to the UI
-  runtime. Per-domain services would add deployment and operational complexity.
+- **Alternatives considered**: Rewriting the app, moving the API/worker into the
+  web runtime, or splitting domains into new services would discard working
+  code or add operational complexity without a product need.
 - **Web/API boundary**: Route browser `/api/v1/*` traffic to Express through a
   same-origin proxy. Next.js owns presentation only; Express owns authentication,
   authorization, persistence, uploads, AI requests, and queue publication.
+
+### Package-manager migration
+
+- **Decision**: Migrate the repository from npm to pnpm 12.24.0.
+- **Scope**: Port only the pnpm workspace file, `workspace:*` dependencies,
+  allowed build-script configuration, CI workflow, and command updates from
+  commit `a1e508e`. Do not port its old `server.mjs`, runtime changes, or
+  `vercel.json` API settings. Preserve the current-main API/worker entry points
+  and deployment configuration. Add a pnpm lockfile and CI workflow, and
+  update package-manager commands in the repository.
+- **Validation**: Verify a frozen pnpm install and the repository's typecheck,
+  lint, test, and build commands. These results validate the package-manager
+  migration, not the unimplemented roadmap phases.
 
 ### TypeScript contracts and validation
 
@@ -41,23 +56,20 @@ adapting an existing codebase.
 
 ### Workspace isolation and database access
 
-- **Decision**: Scope every workspace-owned query by `workspaceId` and enforce
-  PostgreSQL row-level security (RLS) as defense in depth. Set the authenticated
-  `userId` and verified `workspaceId` transaction-locally in the same Prisma
-  transaction as the protected queries. Apply RLS policies with default-deny
-  behavior to every workspace-owned table. The application role MUST NOT own
-  those tables or have `BYPASSRLS`; migrations use a separate privileged role.
+- **Decision**: Preserve the existing transaction-local `userId` and verified
+  `workspaceId`, workspace-scoped repositories, and default-deny RLS. The
+  current source checks workspace ownership. Phase D adds membership-aware
+  server authorization and RLS; it does not remove tenant scoping or the
+  separate migration role.
   Add composite workspace foreign keys so rows cannot refer across tenants.
 - **Rationale**: Application predicates provide clear domain authorization;
   RLS limits damage from an accidentally unscoped query. PostgreSQL documents
   default-deny behavior when RLS is enabled without an applicable policy and
   notes that table owners normally bypass policies, so the runtime role must be
   distinct from the migration owner.
-- **Connection handling**: Use Neon's pooled endpoint for long-running runtime
-  services and a direct endpoint for migrations. Keep tenant context inside an
-  explicit transaction using transaction-local settings, never session state
-  that could leak across pooled connections. Add an integration test against
-  the pooled Neon connection before release.
+- **Connection handling**: Keep existing Neon runtime/migration connection
+  separation. Tenant context remains transaction-local. Any new membership RLS
+  policy requires isolated integration tests before production use.
 - **Alternatives considered**: Application filtering alone is weaker against a
   missed predicate. A database role per workspace is not practical for dynamic
   user-created workspaces.
@@ -68,43 +80,41 @@ adapting an existing codebase.
 
 ### Authentication and sessions
 
-- **Decision**: Use email-and-password authentication for the MVP. Hash
-  passwords with Argon2id. Issue a cryptographically random opaque session
-  token in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie; store only a hash of
-  the token, rotate or revoke sessions on authentication changes, and validate
-  request origin/CSRF protections for state-changing cookie-authenticated
-  requests. The sole workspace owner is the only member.
+- **Decision**: Preserve the implemented email/password authentication,
+  Argon2id password hashing, short-lived access and rotating refresh JWTs in
+  `HttpOnly`, `Secure`, `SameSite=Lax` cookies, refresh-token hashes, and
+  origin/CSRF checks. Phase A adds first/last name and changes registration to
+  create the account without issuing cookies; successful registration directs
+  the user to login. Phase D introduces membership roles.
 - **Rationale**: This supplies the registration and sign-in flows without
   introducing an unspecified identity provider. OWASP recommends adaptive
   password hashing and high-entropy session identifiers with secure cookie
   protections.
-- **Alternatives considered**: Browser-stored bearer tokens increase exposure
-  to script injection. External identity providers and invitations are outside
-  the defined MVP scope.
+- **Alternatives considered**: Do not replace the current auth/session design
+  or add an external identity provider. Invitations are copyable links and do
+  not require an email service.
 - **Sources**: [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
   and [OWASP Session Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html).
 
 ### Document storage and removal
 
-- **Decision**: Keep source documents and derived extracted text in a private
-  hosted S3-compatible object store. Issue short-lived, object-specific
-  upload/download URLs only after workspace authorization. Use random immutable
-  object keys, verify uploaded size/type and parse results server-side, and
-  never trust the browser's filename or MIME type.
-- **Rationale**: Object storage avoids putting large binary files in Neon and
-  keeps file delivery independent from API process memory. AWS documents that
-  presigned URLs grant the permissions of their creator and can replace an
-  object at the same key; random keys, short expiry, and immutable finalized
-  objects prevent that behavior from becoming an overwrite path.
+- **Decision**: Retain the existing private Cloudinary integration. The API
+  forwards raw file bytes server-side; authenticated signed URLs and scoped
+  public IDs are used for access and deletion. Validate content signatures and
+  parse results server-side; never trust browser MIME type or filename.
+- **Rationale**: Cloudinary, its private asset configuration, and the API/worker
+  adapters are already implemented and are explicitly retained by the
+  constraints. Do not replace them with S3, presigned browser uploads, or a new
+  storage service.
 - **Removal behavior**: Revoke access immediately in the database, remove
   report/proposal content and extracted text, then delete source and derived
   objects through a retryable outbox event. Preserve only content-free run
   status and error metadata as required by the spec.
-- **Alternatives considered**: Storing binary data in PostgreSQL or local
-  disk files couples storage to database/instance size and is not suitable
-  for horizontal workers.
-- **Sources**: [S3 presigned uploads](https://docs.aws.amazon.com/AmazonS3/latest/userguide/PresignedUrlUploadObject.html)
-  and [S3 Block Public Access](https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html).
+- **Upload cap**: Enforce 4,000,000 bytes end to end because Vercel limits the
+  request body to that size. The checked-in shared schema/config enforce this
+  limit while the worker parser accepts larger files; parser capacity does not
+  increase what can pass through Vercel. Phase C aligns all enforcement and
+  messaging to 4,000,000 bytes.
 
 ### Document text extraction
 
@@ -115,7 +125,7 @@ adapting an existing codebase.
   worker with CPU, memory, archive expansion, and wall-clock limits.
 - **Page limit mapping**: PDF files are limited by native page count to 100.
   DOCX and TXT do not have a stable page count without imposing a renderer, so
-  apply a fixed 300,000-Unicode-code-point extracted-text budget as the MVP
+  apply a fixed 300,000-Unicode-code-point extracted-text budget as the product
   equivalent of the 100-page limit. Validate this budget against the
   representative document set before release.
 - **Rationale**: PDF.js provides PDF parsing/text extraction; Mammoth exposes
@@ -130,14 +140,11 @@ adapting an existing codebase.
 
 ### AI workflow generation and tool execution
 
-- **Decision**: Call the OpenRouter Chat Completions API through a narrow
-  server-side adapter. Request strict JSON Schema structured output for workflow
-  proposals and document-analysis results, then validate every response with
-  Zod and semantic workflow rules. Select only model/provider combinations that
-  support the required parameters. Use provider routing restrictions such as
-  `require_parameters`, `data_collection: "deny"`, and `zdr` when supported by
-  the approved provider policy; fail closed if an acceptable route is
-  unavailable.
+- **Decision**: Keep the existing server-side OpenRouter adapter and use only
+  free models. Preserve strict JSON Schema output and Zod validation. Retain
+  production `data_collection: "deny"` and ZDR routing; fail closed if a free
+  model cannot satisfy those settings. Compatibility is not established by
+  source inspection or mock tests.
 - **Tool policy**: Maintain a typed, server-owned registry of document-analysis
   and report actions with Zod argument schemas, idempotency metadata, and
   approval classification. A model tool call is a request, not execution
@@ -145,12 +152,24 @@ adapting an existing codebase.
   ownership, current workflow state, and approval requirement before running a
   handler. No `eval`, generated code, arbitrary network access, SQL, shell, or
   dynamically registered tools are allowed.
-- **Rationale**: OpenRouter's structured output support is model/endpoint
-  dependent, and its tool-calling protocol returns a suggested tool call for
-  the application to execute. The application remains the policy enforcement
-  point. Only extracted text is sent to the model; file bytes, secrets, and
-  unrelated workspace data are not included. Prompts, document text, and report
-  bodies are never written to logs.
+- **Agent and tool policy**: Agent definitions are static code-owned contracts;
+  structured plan output may reference only registered agents and explicit
+  dependencies. The application validates every input/output. Research gets
+  approved knowledge only, Response drafts only, and Reporting flags failures.
+  Tools have strict schemas, authorization, and timeouts. Never execute
+  model-generated code or allow shell, arbitrary network, SQL, or dynamic
+  registration.
+- **Quota policy**: Enforce a shared provider-key budget of 20 calls per
+  rolling minute and 50 per UTC day using existing Redis. Limit each execution
+  to 5 calls, plans to 4 tasks/depth 3, and one retry per task. Batch related
+  inputs; handle 429 within the remaining call budget or surface a clear
+  retryable error. Existing per-user/hour API limits are not a provider-wide
+  quota.
+- **Privacy status**: `.env.example` selects a free model and leaves the
+  non-ZDR and data-collection exceptions disabled. Production rejects those
+  exceptions. The opt-in live test is present but no live test was run during
+  inspection; therefore AI compatibility with the production privacy policy
+  remains unknown. Do not change production settings to make it work.
 - **Alternatives considered**: Parsing free-form text is less reliable.
   Automatically executing a general agent SDK loop would obscure policy
   checkpoints; keep the loop bounded and server-controlled instead.
@@ -201,7 +220,7 @@ adapting an existing codebase.
 - **Testing**: Vitest covers pure schemas, graph validation, state transitions,
   and tool policy. Supertest exercises the Express app and auth/error contract.
   Integration tests use separately provisioned non-production PostgreSQL,
-  Redis, and S3-compatible resources. AI responses are deterministic fixtures
+  Redis, and Cloudinary resources. AI responses are deterministic fixtures
   in tests; a small opt-in evaluation set measures model output quality
   without making unit tests depend on a live provider.
 - **Rationale**: React Flow models nodes and edges for interactive graph
@@ -214,16 +233,19 @@ adapting an existing codebase.
   [Supertest](https://github.com/forwardemail/supertest#readme),
   and [npm workspaces](https://docs.npmjs.com/cli/using-npm/workspaces).
 
-## Explicit MVP Boundaries
+## Explicit Product Boundaries
 
-- Support English prompts and PDF, DOCX, and TXT documents up to 20 MB and 100
-  pages. Scanned PDFs without an extractable text layer, OCR, team invitations,
-  external application connectors, public report publishing, and arbitrary
-  user-authored code are out of scope.
-- Store only sanitized execution metadata in logs. Model provider/model
-  configuration and production object-store vendor are deployment settings;
-  release requires verifying the chosen provider's data-handling terms and
-  structured-output/tool support.
-- No production availability or concurrency SLA is stated in the spec. Measure
-  capacity against the listed user-visible success criteria before setting
-  deployment targets.
+- Support PDF, DOCX, and TXT files up to 4,000,000 bytes per request and 100
+  native PDF pages; enforce any stricter Cloudinary account limit. The worker's
+  larger parser capacity does not raise the Vercel request-body limit.
+- Phase C handles complaint/FAQ analysis and creates drafts/reports only.
+  Agents never send replies, connect to external customer systems, use open-web
+  research, or run user/model-supplied code.
+- Phase D introduces team roles and invitations. No email service is added;
+  invitations are copyable, single-use, expiring links bound to email/role.
+- Store only sanitized execution metadata in logs. Keep the current production
+  OpenRouter privacy policy; free-model/strict-JSON compatibility with that
+  policy is unverified until a permitted live test.
+- No production availability or concurrency SLA is specified. Measure capacity
+  against the new user-visible success criteria before setting deployment
+  targets.

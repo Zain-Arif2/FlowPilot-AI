@@ -5,11 +5,12 @@
 - Use UUID primary keys and UTC timestamps.
 - Every workspace-owned row carries `workspaceId`. All reads and writes pass
   through a workspace-scoped repository and a transaction-local RLS context.
-- Store file bytes and extracted text in a private object store; store only
-  references and verified metadata in PostgreSQL. Persist typed intermediate
-  step results as private object-store artifacts and keep their scoped
-  references in PostgreSQL so workers can resume without rerunning completed
-  steps.
+  Until Phase D, authorization is owner-only; Phase D adds membership-aware
+  server checks and RLS without removing the tenant boundary.
+- Store file bytes, extracted text, and typed intermediate artifacts as private
+  Cloudinary assets; store verified metadata and scoped Cloudinary public IDs in
+  PostgreSQL. The API and worker access assets through the existing authenticated
+  storage adapter.
 - Persist workflow definitions and execution snapshots as versioned JSON, but
   validate both with the shared Zod schema before use.
 - Logs, queue payloads, and step output metadata MUST NOT contain document text,
@@ -22,6 +23,8 @@
 | Field | Type | Constraints / purpose |
 |---|---|---|
 | `id` | UUID | Primary key |
+| `firstName` | text? | Nullable only for legacy accounts; required for new registrations; trimmed, 1–80 characters |
+| `lastName` | text? | Nullable only for legacy accounts; required for new registrations; trimmed, 1–80 characters |
 | `email` | text | Required, normalized to lowercase, unique |
 | `passwordHash` | text | Argon2id hash; never return in API responses |
 | `createdAt`, `updatedAt` | timestamptz | Audit timestamps |
@@ -54,14 +57,16 @@
 |---|---|---|
 | `id` | UUID | Primary key |
 | `workspaceId` | UUID | Required tenant key |
-| `uploadedById` | UUID | Foreign key to owner |
+| `uploadedById` | UUID | User who uploaded the file; must be an active workspace member in Phase D |
 | `originalName` | text | Display metadata only; never used as object key |
 | `mediaType` | enum | `pdf`, `docx`, or `txt`, verified from file content |
-| `byteSize` | integer | 1 through 20 MB |
+| `byteSize` | integer | 1 through 4,000,000 bytes; Vercel request-body limit |
 | `pageCount` | integer? | Native PDF count; maximum 100 |
 | `textCharacterCount` | integer? | Extracted Unicode code points; DOCX/TXT maximum 300,000 |
-| `sourceObjectKey` | text | Random, immutable private object key |
-| `textObjectKey` | text? | Private extracted-text object; deleted with source |
+| `sourcePublicId` | text | Workspace-scoped private Cloudinary asset identifier |
+| `sourceResourceType`, `sourceDeliveryType`, `sourceFormat` | text | Verified Cloudinary asset metadata |
+| `textPublicId` | text? | Private extracted-text asset; deleted with source |
+| `textResourceType`, `textDeliveryType`, `textFormat` | text? | Extracted-text asset metadata |
 | `checksum` | text? | Verified content digest; null until upload validation succeeds |
 | `status` | enum | `uploading`, `validating`, `ready`, `failed`, `deleting` |
 | `failureCode` | text? | Sanitized parse/validation failure |
@@ -87,7 +92,7 @@
 | `id` | UUID | Primary key |
 | `workspaceId` | UUID | Required tenant key |
 | `workflowId` | UUID | Workspace-scoped foreign key |
-| `createdById` | UUID | Workspace owner |
+| `createdById` | UUID | User who started the run; must be an active workspace member in Phase D |
 | `documentId` | UUID? | Set null when source document is removed |
 | `workflowRevision` | integer | Revision used for this run |
 | `workflowSnapshot` | JSONB | Immutable validated graph; contains no document content |
@@ -118,12 +123,13 @@ in these records.
 | `executionId` | UUID | Workspace-scoped execution reference |
 | `executionStepId` | UUID | Workspace-scoped step reference; one artifact per step |
 | `sourceDocumentId` | UUID? | Source document; retained until artifact cleanup completes |
-| `objectKey` | text | Private S3-compatible object key; never returned to clients |
+| `publicId` | text | Private Cloudinary artifact identifier; never returned to clients |
+| `resourceType`, `deliveryType`, `format` | text | Cloudinary metadata needed for authenticated retrieval/deletion |
 | `createdAt` | timestamptz | Artifact creation time |
 
-The object contains only the validated output needed by downstream steps.
-PostgreSQL stores no artifact content. Workers write a private object first,
-then persist its reference with the successful step transition in one
+The asset contains only the validated output needed by downstream steps.
+PostgreSQL stores no artifact content. Workers write a private Cloudinary asset
+first, then persist its reference with the successful step transition in one
 transaction. Recovery loads the referenced artifact for completed steps and
 never reruns them. Artifacts remain available while an execution is running or
 waiting for approval, then are deleted through an outbox event after the
@@ -180,11 +186,103 @@ and `attemptCount`. Enforce a unique event key for deduplication. It contains no
 workspace content. A dispatcher publishes pending events to BullMQ and marks
 them published; duplicate delivery is safe.
 
+## Planned Additive Entities
+
+The following entities are target design for Phases B–D, not claims about the
+current Prisma schema. Definitions are code-owned; each migration is additive,
+and its complete SQL must be shown and explicitly approved before application
+to the shared database.
+
+### AgentDefinition (code registry)
+
+Agent definitions are registered in application code, not stored as editable
+database instructions. Each definition has a stable `id`, `name`, `role`,
+versioned `instructions`, Zod `inputSchema` and `outputSchema`, an explicit
+list of `allowedToolIds`, and `status` (`enabled` or `disabled`). Errors and
+structured logs use task/execution IDs and sanitized codes, never prompts,
+document content, outputs, or credentials.
+
+### AgentExecution
+
+| Field | Type | Constraints / purpose |
+|---|---|---|
+| `id` | UUID | Primary key; execution ID used by handoffs and queue jobs |
+| `workspaceId` | UUID | Required tenant key |
+| `createdById` | UUID | User authorized for the workspace |
+| `goal` | text | Bounded user-supplied goal; private workspace data |
+| `plan` | JSONB | Validated plan snapshot containing registered agent IDs and dependencies only |
+| `status` | enum | `queued`, `running`, `succeeded`, `partial`, `failed`, `cancelled` |
+| `errorCode` | text? | Sanitized execution-level error |
+| `createdAt`, `updatedAt` | timestamptz | Execution timing |
+
+### AgentTask (durable handoff)
+
+| Field | Type | Constraints / purpose |
+|---|---|---|
+| `id` | UUID | Task/handoff ID |
+| `workspaceId` | UUID | Required tenant key |
+| `executionId` | UUID | Same-workspace `AgentExecution` |
+| `agentId` | text | Must resolve to an enabled registered agent |
+| `input` | JSONB | Persisted validated input; private workspace data |
+| `status` | enum | `pending`, `ready`, `running`, `succeeded`, `failed`, `blocked`, `skipped` |
+| `output` | JSONB? | Present only after output-schema validation; private workspace data |
+| `errorCode` | text? | Sanitized failure code; no raw provider response |
+| `retryCount` | integer | Non-negative and bounded by execution policy |
+| `createdAt`, `updatedAt` | timestamptz | Handoff lifecycle |
+
+`AgentTaskDependency` links one task to a predecessor task. Both rows MUST
+share the same workspace and execution; reject self-dependencies and cycles.
+Persist task dependencies separately rather than accepting model-provided SQL
+or executable expressions. The existing PostgreSQL outbox and BullMQ
+infrastructure carry identifier-only jobs; Redis remains delivery, not state.
+
+### WorkspaceMember and WorkspaceInvite
+
+`WorkspaceMember` contains `workspaceId`, `userId`, role (`admin`, `member`,
+`reviewer`), and timestamps, unique on `(workspaceId, userId)`. The existing
+`Workspace.ownerId` is retained and maps to Admin. Migration backfills the
+owner as an Admin; server authorization uses active membership, and RLS
+policies deny requests without it.
+
+`WorkspaceInvite` contains `id`, `workspaceId`, normalized `email`, requested
+role, unique `tokenHash`, `expiresAt`, optional `revokedAt`/`usedAt`,
+`createdById`, and `createdAt`. Store only the hash of a high-entropy token.
+Acceptance atomically checks expiry, revocation, unused state, and matching
+authenticated email before creating membership and marking the invite used.
+The raw copyable URL is returned once to an Admin; no email service is needed.
+Only Admins can issue/revoke invites or change/remove members. An atomic guard
+prevents demoting/removing the final Admin.
+
+### SupportAnalysis, AnalysisSource, SupportReport, ReplyDraft, ReplyDecision
+
+`SupportAnalysis` stores `id`, `workspaceId`, `createdById`, bounded `goal`,
+`status`, linked agent execution, and timestamps. `AnalysisSource` stores
+`workspaceId`, `analysisId`, `documentId`, and `role` (`complaint` or `faq`);
+composite foreign keys prevent cross-workspace references.
+
+`SupportReport` stores `workspaceId`, `analysisId`, validated `findings`,
+`incompleteTasks`, `failedTasks`, and timestamps. `ReplyDraft` stores
+`workspaceId`, `analysisId`, editable proposed `content`, validated FAQ
+`evidence` references, `revision`, `status` (`draft`, `approved`, `rejected`),
+and timestamps. Neither model represents a send action.
+
+`ReplyDecision` is append-only and stores `workspaceId`, `replyDraftId`,
+`revision`, decision (`approved` or `rejected`), `decidedById`, and
+`decidedAt`. Enforce same-workspace relations and one decision per draft
+revision. Server permissions require Member or Admin to edit drafts and
+Reviewer or Admin to decide them; all content remains workspace-scoped.
+
 ## Relationships and Tenant Integrity
 
 - `User 1—N Session` and `User 1—N Workspace`.
 - `Workspace 1—N Document, Workflow, Execution, Report, Approval, and
   ExecutionEvent`.
+- Planned: `Workspace 1—N WorkspaceMember, WorkspaceInvite, AgentExecution,
+  SupportAnalysis, SupportReport, ReplyDraft, and ReplyDecision`.
+- Planned: `AgentExecution 1—N AgentTask`; `AgentTaskDependency` links tasks
+  only within the same execution/workspace; `SupportAnalysis 1—N AnalysisSource,
+  SupportReport, and ReplyDraft`; each reply revision may have one immutable
+  `ReplyDecision`.
 - `Workflow 1—N Execution`; each execution keeps an immutable graph snapshot.
 - `Execution 1—N ExecutionStep 1—N StepAttempt`.
 - `ExecutionStep 1—0..1 ExecutionArtifact`; an artifact is scoped to the same
@@ -196,8 +294,9 @@ them published; duplicate delivery is safe.
   for workspace-owned relations. A relation with a mismatched workspace must
   fail at the database boundary.
 - Apply RLS to every workspace-owned table. Workspace policies use
-  transaction-local `app.workspace_id`; workspace lookup additionally checks
-  `app.user_id` against `ownerId`. Missing context denies access.
+  transaction-local `app.workspace_id`; current owner policies additionally
+  check `app.user_id` against `ownerId`. Phase D replaces the owner predicate
+  with an active membership predicate while retaining default-deny behavior.
 
 ## Validation and Indexes
 
@@ -209,7 +308,8 @@ them published; duplicate delivery is safe.
   Conditions use a fixed operator set; they never evaluate JavaScript or
   expressions.
 - Check file signature and size independently of browser MIME/extension.
-  Enforce 20 MB, 100 native PDF pages, and a 300,000-character extracted-text
+  Enforce the 4,000,000-byte Vercel request-body limit, 100 native PDF pages,
+  and a 300,000-character extracted-text
   limit for DOCX/TXT; fail scanned/no-text, encrypted, corrupt, and unsupported
   files with stable error codes.
 - Validate AI structured output with the same workflow/report schemas before
@@ -249,3 +349,12 @@ them published; duplicate delivery is safe.
   the report revision. A stale revision returns a conflict, cancels the approval
   and execution, discards pending content, and leaves the report unchanged.
   Rejection likewise discards the proposal and cancels the execution.
+- **AgentTask**: `pending → ready → running → succeeded | failed`; unmet or
+  failed dependencies remain blocked, and bounded retry updates the same
+  handoff's retry count without re-running succeeded dependencies.
+- **WorkspaceMember / WorkspaceInvite**: membership role is one of Admin,
+  Member, Reviewer; an invite transitions `active → used | revoked | expired`
+  exactly once. Authorization is checked on every request and job execution.
+- **ReplyDraft / ReplyDecision**: edits create a new draft revision; a
+  Reviewer/Admin decision applies to that revision and is immutable. A later
+  edit requires a new decision.

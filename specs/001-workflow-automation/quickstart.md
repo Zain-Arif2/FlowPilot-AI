@@ -1,13 +1,15 @@
 # Quickstart & Validation Guide
 
-The TypeScript monorepo and the authentication, document workflow, visual
-builder, approval, and execution-history code paths are implemented. Integration
-and end-to-end acceptance remain incomplete; the walkthrough below is the
-manual verification procedure, not a claim that those steps have passed.
+This guide covers the existing FlowPilot AI baseline and the ordered A–D
+roadmap. The repository already contains the web app, API, worker, workflow
+builder, approvals, and execution history. Multi-agent orchestration, the
+support dashboard, and team roles are planned work and MUST NOT be treated as
+implemented until their phase tasks and tests pass.
 
 ## Prerequisites
 
-- Node.js 24 LTS and npm (included with Node.js).
+- Node.js 24 LTS with Corepack enabled. The root `packageManager` field pins
+  pnpm 12.24.0. Use the pnpm commands below.
 - A Neon PostgreSQL database, an Upstash Redis database, and a Cloudinary
   account (Free plan or higher) for document and artifact storage.
 - An OpenRouter API key and a model/provider configuration that supports strict
@@ -32,50 +34,51 @@ manual verification procedure, not a claim that those steps have passed.
 4. Configure Cloudinary: set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`,
    and `CLOUDINARY_API_SECRET` from your Cloudinary dashboard. Set
    `CLOUDINARY_SIGNED_URL_TTL_SECONDS` (default 300) for authenticated asset
-   access. Set `DOCUMENT_MAX_BYTES` to enforce the upload limit (default
-   10,000,000 — the Cloudinary Free plan raw-file cap; increase only when your
-   account plan supports a higher limit). The API forwards raw file bytes to
-   Cloudinary server-side; browsers do not need direct Cloudinary access.
+   access. The upload request-body limit is `DOCUMENT_MAX_BYTES=4000000`
+   because of the Vercel request-body limit. The checked-in shared schema and
+   config enforce 4,000,000 bytes; the worker parser's larger capacity does not
+   increase what can pass through Vercel. Phase C must align code, tests, and
+   UI messaging to 4,000,000 bytes. The API forwards raw file bytes to
+   Cloudinary server-side; browsers do not upload directly.
 5. Add the OpenRouter credentials, `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET`
    (at least 32 characters each, distinct), and set `APP_ORIGIN` to the local
    web origin. Keep `COOKIE_SECURE=false` for local HTTP only; use `true` behind
    HTTPS in deployment (which enables `__Host-` cookie prefixes). Store real
    values only in `.env` or a secret manager.
-   OpenRouter uses `data_collection=deny` and ZDR routing by default. The
-   documented free model was verified with strict structured output, but
-   requires the development-only `OPENROUTER_ALLOW_NON_ZDR=true` setting for
-   its available non-ZDR endpoint. That exception requires a `:free` model,
-   disables ZDR routing, and is refused in production. Keep
-   `OPENROUTER_ALLOW_DATA_COLLECTION=false` unless testing has shown that no
-   free model works with `data_collection=deny`; enabling it may allow the
-   provider to retain request data. Use only synthetic documents when either
-   development exception is enabled.
-6. Install dependencies, generate Prisma Client, apply checked-in migrations,
-   and start the web app, API, and worker:
+   The current adapter requests strict structured output, `data_collection=deny`,
+   and ZDR routing by default. Development-only exceptions are refused in
+   production. The opt-in live test is not evidence that the configured free
+   model works with production privacy settings; that compatibility is
+   unverified. Do not change production privacy settings to make it work.
+6. Install dependencies and generate Prisma Client. Apply migrations only to
+   isolated non-production databases after reviewing their SQL. Any migration
+   for the shared database requires the complete SQL to be shown and explicit
+   approval before application. Then start the web app, API, and worker:
 
    ```text
-   npm install
-   npm run db:generate
-   npm run db:migrate:deploy
-   npm run dev
+   pnpm install --frozen-lockfile
+   pnpm run db:generate
+   pnpm run db:migrate:deploy
+   pnpm run dev
    ```
 
 7. Confirm the web health page and API health endpoint respond. The browser
    accesses Express through same-origin `/api/v1` routing; it does not connect
    directly to PostgreSQL, Redis, or object storage.
 
-For production, build each workspace and start the web app, API, and worker as
-separate Node.js processes under the hosting platform's process manager. Inject
-all provider credentials at runtime; do not copy `.env` into a deployment
-artifact:
+Production deployment remains the existing Vercel setup in `vercel.json`:
+Next.js web service, Express API container using `Dockerfile.api`, and BullMQ
+worker daemon using `Dockerfile.worker`. Keep both existing Dockerfiles and do
+not add a new Docker setup. Inject provider credentials at runtime; never
+commit or copy `.env` into deployment artifacts. For local builds:
 
 ```text
-npm run build --workspace=@flowpilot/web
-npm run build --workspace=@flowpilot/api
-npm run build --workspace=@flowpilot/worker
-npm run start --workspace=@flowpilot/web
-npm run start --workspace=@flowpilot/api
-npm run start --workspace=@flowpilot/worker
+pnpm --filter @flowpilot/web run build
+pnpm --filter @flowpilot/api run build
+pnpm --filter @flowpilot/worker run build
+pnpm --filter @flowpilot/web run start
+pnpm --filter @flowpilot/api run start
+pnpm --filter @flowpilot/worker run start
 ```
 
 The API `/api/v1/readyz` endpoint checks PostgreSQL and Redis availability.
@@ -88,30 +91,34 @@ before changing from direct connections to pooled connections.
 
 ## Automated Checks
 
-The following checks passed on 2026-11-25:
+The package-manager migration was validated in this checkout with:
 
 ```text
-npm run typecheck             # all workspaces
-npm run lint
-npm test                      # 25 test files, 82 tests
-npm run build --workspace=@flowpilot/api
-npm run build --workspace=@flowpilot/worker
-npm run build --workspace=@flowpilot/web
+pnpm install --frozen-lockfile
+pnpm run db:generate
+pnpm run lint
+pnpm test                      # 37 files, 143 tests passed; 1 live test skipped
+pnpm run build                 # all workspaces
+pnpm run typecheck             # all workspaces
 ```
+
+These checks validate the package-manager migration and existing code, not the
+unimplemented A–D roadmap. The live OpenRouter test was skipped; no live
+provider compatibility is claimed.
 
 The API contract YAML parsed successfully as OpenAPI 3.1.0. Redocly lint passed
 with two non-blocking warnings: the API info section has no license field, and
 the health endpoint has no 4xx response. The Next.js build reports a
 non-blocking warning that its ESLint plugin is not configured.
 
-The synthetic 20 MB / 100-page PDF extraction benchmark passed in 458 ms in
-this run. This measures parsing only; the end-to-end three-minute report target
-has not been measured. A final source review checked tenant RLS, API ownership
-gates, private object-key scope and deletion, worker authorization, and log
-redaction. Database-backed policy behavior still needs isolated integration
-testing.
+The prior record also claims a synthetic 20 MB / 100-page PDF extraction
+benchmark of 458 ms; it measured parsing only. That 20 MB size conflicts with
+the current 4 MB API/shared-schema cap and must not be used as evidence for
+the current effective upload limit. The earlier source review and test counts
+are historical claims, not verification of the new phases. Database-backed
+policy behavior still requires isolated integration testing.
 
-Do not run `npm run test:integration` against production or shared Neon,
+Do not run `pnpm run test:integration` against production or shared Neon,
 Upstash, or object-storage resources. Use a separate, disposable non-production
 database, Redis instance, and bucket with test-only credentials. No hosted
 integration services were provisioned for this validation, so the
@@ -123,7 +130,34 @@ integration test (T118) additionally requires `CLOUDINARY_CLOUD_NAME`,
 `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` pointing to a disposable
 non-production Cloudinary account.
 
-## Target End-to-End Acceptance Walkthrough
+## Phase A–D Acceptance Walkthrough
+
+Run after each implementation checkpoint, using mocked AI unless explicitly
+performing a separate, approved live-provider test:
+
+1. **A**: Register with first/last name; verify no auth cookies/session are
+   issued and successful registration takes the browser to login. Log in,
+   open Create workspace, type several characters, and verify focus/caret do
+   not jump and focus returns to the trigger on close.
+2. **B**: With AI mocked, test agent registration, unknown/disabled agent and
+   tool rejection, malformed/cyclic plans, dependency ordering, output schema
+   rejection, persisted handoff recovery, failure/retry limits, missing
+   knowledge reporting, call quotas, and simulated 429 responses.
+3. **C**: A first-time user locates New Analysis within 10 seconds, uploads
+   complaint and FAQ fixtures within the displayed 4,000,000-byte limit, enters a goal,
+   reviews plan/progress, edits a reply, sees its FAQ evidence, approves it,
+   and reads the report. Verify no reply-send action exists and Advanced still
+   contains workflow-builder/history/approval functions.
+4. **D**: With two isolated workspaces, verify all role allow/deny cases,
+   invite email binding/single-use/expiry/revocation, last-Admin protection,
+   immediate access removal, membership-aware RLS, workspace switching, and
+   reply-decision attribution.
+
+Do not run integration tests against production or shared Neon, Upstash, or
+Cloudinary resources. Do not apply a shared-database migration without explicit
+review and approval of its SQL.
+
+## Advanced Workflow Regression Walkthrough
 
 The product code paths exist, but this walkthrough has not been run end to end.
 Run it only with isolated test credentials and non-production hosted services;
@@ -131,7 +165,8 @@ do not use production data:
 
 1. Register a user, create two workspaces, and verify that each workspace is
    visible only to its creator.
-2. Upload a valid PDF, DOCX, or TXT file within 10 MB and 100 pages. Confirm
+2. Upload a valid PDF, DOCX, or TXT file within the 4,000,000-byte
+   request-body limit and 100 pages. Confirm
    the upload transitions to `ready`; try an unsupported/corrupt file and
    confirm it is rejected before a run can start.
 3. Describe a document summary task. Inspect and edit the AI-proposed graph in

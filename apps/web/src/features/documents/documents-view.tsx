@@ -2,8 +2,6 @@
 
 import { useRef, useState, type DragEvent, type FormEvent } from "react";
 import {
-  DocumentSchema,
-  DocumentUploadIntentSchema,
   DOCUMENT_MAX_BYTES,
   ReportSchema,
   type DocumentDto,
@@ -36,31 +34,12 @@ import { EmptyState } from "../../components/ui/empty-state.js";
 import { Skeleton } from "../../components/ui/skeleton.js";
 import { useToast } from "../../components/ui/toast.js";
 import { StatusBadge } from "../../components/status-badge.js";
+import { mediaTypeFor, uploadWorkspaceDocument } from "./upload.js";
 import {
   createReportPdf,
   createReportText,
   reportFilename,
 } from "./report-download.js";
-
-const MAX_UPLOAD_BYTES = DOCUMENT_MAX_BYTES;
-
-function mediaTypeFor(file: File): string | null {
-  const extension = file.name.split(".").pop()?.toLowerCase();
-  if (file.type === "application/pdf" || extension === "pdf") {
-    return "application/pdf";
-  }
-  if (
-    file.type ===
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
-    extension === "docx"
-  ) {
-    return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-  }
-  if (file.type === "text/plain" || extension === "txt") {
-    return "text/plain";
-  }
-  return null;
-}
 
 interface DocumentsViewProps {
   readonly workspace: Workspace;
@@ -113,7 +92,7 @@ export function DocumentsView({
       });
       return;
     }
-    if (file.size > MAX_UPLOAD_BYTES) {
+    if (file.size > DOCUMENT_MAX_BYTES) {
       notify({
         tone: "error",
         title: "File too large",
@@ -134,37 +113,9 @@ export function DocumentsView({
   async function handleUpload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedFile) return;
-    const mediaType = mediaTypeFor(selectedFile);
-    if (!mediaType) return;
-
     setUploading(true);
     try {
-      const base = `/workspaces/${encodeURIComponent(workspace.id)}`;
-      const intent = await apiRequest(
-        `${base}/documents`,
-        DocumentUploadIntentSchema,
-        {
-          method: "POST",
-          body: {
-            filename: selectedFile.name,
-            mediaType,
-            byteSize: selectedFile.size,
-          },
-        },
-      );
-      const uploaded = await fetch(intent.uploadUrl, {
-        method: "PUT",
-        headers: { "Content-Type": mediaType },
-        body: selectedFile,
-      });
-      if (!uploaded.ok) {
-        throw new Error("The private document upload could not be completed.");
-      }
-      await apiRequest(
-        `${base}/documents/${encodeURIComponent(intent.document.id)}/complete`,
-        DocumentSchema,
-        { method: "POST" },
-      );
+      await uploadWorkspaceDocument(workspace.id, selectedFile);
       setSelectedFile(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
       notify({

@@ -4,6 +4,7 @@ import { AGENT_REGISTRY, createAgentRegistry } from "../src/agents/registry.js";
 import {
   createAgentToolRegistry,
   executeAgentTool,
+  ComplaintReadOutputSchema,
   KnowledgeSearchInputSchema,
   KnowledgeSearchOutputSchema,
   type AgentToolContext,
@@ -11,6 +12,7 @@ import {
 } from "../src/agents/tools/registry.js";
 
 const sourceId = "00000000-0000-4000-8000-000000000031";
+const complaintSourceId = "00000000-0000-4000-8000-000000000032";
 const context: AgentToolContext = {
   userId: "00000000-0000-4000-8000-000000000001",
   workspaceId: "00000000-0000-4000-8000-000000000011",
@@ -28,25 +30,45 @@ function createRegistry(
     ) => ({
       available: true,
       reason: null,
-      results: [{ sourceId, excerpt: "Approved support policy." }],
+      results: [
+        { sourceId, excerpt: "Approved support policy.", truncated: false },
+      ],
+    }),
+  ),
+  readComplaints = vi.fn(
+    async (
+    _tenant: Pick<AgentToolContext, "userId" | "workspaceId" | "executionId">,
+    _signal: AbortSignal,
+    ) => ({
+    available: true,
+    reason: null,
+    results: [
+      {
+        sourceId: complaintSourceId,
+        excerpt: "Customer says delivery is late.",
+        truncated: false,
+      },
+    ],
     }),
   ),
 ) {
   return {
     search,
+    readComplaints,
     tools: createAgentToolRegistry(async (tenant, query, signal) =>
       search(tenant, query, signal),
-    ),
+    async (tenant, signal) => readComplaints(tenant, signal)),
   };
 }
 
 describe("registered agent tools", () => {
-  it("exposes only the two registered tools and checks agent permissions", async () => {
+  it("exposes only explicitly registered tools and checks agent permissions", async () => {
     const { tools } = createRegistry();
 
     expect([...tools.keys()].sort()).toEqual([
       "execution.read_task_status",
       "knowledge.search_approved",
+      "support.read_complaints",
     ]);
     await expect(
       executeAgentTool(
@@ -61,6 +83,39 @@ describe("registered agent tools", () => {
     await expect(
       executeAgentTool(AGENT_REGISTRY, tools, "research", "shell.exec", {}, context),
     ).rejects.toMatchObject({ code: "UNKNOWN_TOOL" });
+  });
+
+  it("reads only tenant-scoped complaint sources and validates the tool result", async () => {
+    const { readComplaints, tools } = createRegistry();
+    const result = await executeAgentTool(
+      AGENT_REGISTRY,
+      tools,
+      "research",
+      "support.read_complaints",
+      {},
+      context,
+    );
+
+    expect(result).toEqual({
+      available: true,
+      reason: null,
+      results: [
+        {
+          sourceId: complaintSourceId,
+          excerpt: "Customer says delivery is late.",
+          truncated: false,
+        },
+      ],
+    });
+    expect(readComplaints).toHaveBeenCalledWith(
+      {
+        userId: context.userId,
+        workspaceId: context.workspaceId,
+        executionId: context.executionId,
+      },
+      expect.any(AbortSignal),
+    );
+    expect(ComplaintReadOutputSchema.safeParse(result).success).toBe(true);
   });
 
   it("passes tenant scope to approved knowledge search and validates its result", async () => {
@@ -78,10 +133,16 @@ describe("registered agent tools", () => {
     expect(result).toEqual({
       available: true,
       reason: null,
-      results: [{ sourceId, excerpt: "Approved support policy." }],
+      results: [
+        { sourceId, excerpt: "Approved support policy.", truncated: false },
+      ],
     });
     expect(search).toHaveBeenCalledWith(
-      { userId: context.userId, workspaceId: context.workspaceId },
+      {
+        userId: context.userId,
+        workspaceId: context.workspaceId,
+        executionId: context.executionId,
+      },
       "policy",
       expect.any(AbortSignal),
     );

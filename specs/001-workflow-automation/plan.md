@@ -1,6 +1,6 @@
 # Implementation Plan: Multi-Agent Support Analysis
 
-**Branch**: `feat/phase-b` | **Date**: 2026-11-24 | **Spec**: [spec.md](./spec.md)
+**Branch**: `feat/phase-c` | **Date**: 2026-11-24 | **Spec**: [spec.md](./spec.md)
 
 **Updated**: 2026-11-27
 
@@ -24,11 +24,9 @@ OpenRouter API, BullMQ, Redis, Vitest, and Supertest.
 
 **Storage**: Existing Neon PostgreSQL, Upstash Redis/BullMQ, and Cloudinary
 integration. Keep uploaded documents private and workspace-scoped. The upload
-cap is 4,000,000 bytes because of the Vercel request-body limit. The inspected
-shared schema/config enforce this cap while the worker parser allows larger
-files; Phase C must ensure no other layer implies or accepts a larger
-end-to-end upload. Use only isolated non-production services for integration
-tests.
+cap is 4,000,000 bytes because of the Vercel request-body limit. The shared
+schema, API config, worker parser, and UI enforce the same cap. Use only
+isolated non-production services for integration tests.
 
 **Testing**: Vitest unit tests, Supertest API tests, PostgreSQL/Redis/Cloudinary
 integration tests, strict TypeScript checking, and the acceptance walkthrough
@@ -69,19 +67,22 @@ edges); the agent plan has its separate lower bounds above.
 |---|---|
 | Modular architecture | **PASS** — one web app, one API, one worker, and only shared contracts/database packages; no per-domain services. |
 | Privacy and workspace isolation | **PASS for current owner-only code paths** — ownership checks and workspace-scoped repositories exist. New agent RLS policies are in an additive migration that has not been applied; database-backed verification is not yet run. Membership-aware roles/RLS remain Phase D work. |
-| Validate trust boundaries | **PASS for existing APIs/workflows and Phase B agent plans/handoffs** — Zod validates agent inputs/outputs and plans; Phase C support evidence validation remains future work. |
+| Validate trust boundaries | **PASS for existing APIs/workflows, Phase B agent plans/handoffs, and Phase C support evidence** — Zod validates requests, registered plans, source citations, drafts, and decisions. |
 | Approved AI tooling | **PASS** — Research, Response, and Reporting are code-registered; tools are explicit and schema-validated; generated code is never executed. |
-| Human approval | **PASS for existing report replacement** — reply-draft decisions and team attribution are Phase C/D work. |
+| Human approval | **PASS for existing report replacement and Phase C reply drafts** — support replies remain drafts until an explicit, revision-bound approval or rejection; team roles/attribution enforcement remains Phase D. |
 | TypeScript and conventions | **PASS** — strict TypeScript across all app code, shared inferred types, and documented `any` exceptions only. |
-| Automated tests | **PASS for Phase A/B code-level checks** — Phase B unit/API tests, lint, typecheck, and build pass. Database-backed RLS tests require an isolated database with the unapplied migration; Phases C/D remain future work. |
+| Automated tests | **PASS for Phase A–C code-level checks** — the current Phase C branch passes 52 test files (190 passed, 1 live-provider test skipped), lint, typecheck, and build. Isolated-database integration and database-backed RLS tests remain unverified because no disposable services were configured and the additive migrations are unapplied; Phase D remains planned. |
 | Reliability and observability | **PASS for implemented code paths** — agent plans/tasks use the existing database/outbox/BullMQ flow, bounded retries, and content-free failure logging; the additive migration remains unapplied. |
 | Performance and scalability | **PASS** — document and graph bounds are explicit; stateless API and queue workers can scale independently. |
 | Simplicity | **PASS** — extend the existing API/worker/database; no new services, provider, connector, arbitrary code, or package manager. |
 
-No requested behavior conflicts with the constitution. Phase B has been
-implemented and its code-level tests and checks pass on `feat/phase-b`.
-Database-backed RLS behavior remains unverified until the additive migration is
-reviewed/applied to a disposable database. Phases C and D remain unbuilt.
+No requested behavior conflicts with the constitution. Phases A and B have
+been implemented and verified in their phase commits. Phase C support-analysis
+code and additive SQL are implemented on `feat/phase-c`; unit/API/jsdom tests,
+lint, typecheck, and build pass. Isolated-database integration, live RLS,
+responsive/accessibility, and end-to-end user acceptance remain unverified.
+The Phase C migration is unapplied. Phase D membership and invitation work
+remains planned.
 
 ## Project Structure
 

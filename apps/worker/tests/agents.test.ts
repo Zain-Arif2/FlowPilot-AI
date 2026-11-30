@@ -218,23 +218,34 @@ function createHarness(options: HarnessOptions = {}) {
             }
           : request.schemaName === "flowpilot_agent_research_v1"
             ? {
-                findings: [
+                findings:
+                  options.knowledgeAvailable === false
+                    ? []
+                    : [
+                        {
+                          claim: "Use the published support policy.",
+                          sourceId: options.unsupportedResearch
+                            ? "00000000-0000-4000-8000-000000000099"
+                            : sourceId,
+                          excerpt: options.unsupportedResearch
+                            ? "Not present in approved knowledge."
+                            : "Approved support policy.",
+                        },
+                      ],
+                complaintFindings: [
                   {
-                    claim: "Use the published support policy.",
-                    sourceId: options.unsupportedResearch
-                      ? "00000000-0000-4000-8000-000000000099"
-                      : sourceId,
-                    excerpt: options.unsupportedResearch
-                      ? "Not present in approved knowledge."
-                      : "Approved support policy.",
+                    claim: "The customer reports a delayed payment.",
+                    sourceId: "00000000-0000-4000-8000-000000000033",
+                    excerpt: "My payment is delayed.",
                   },
                 ],
-                missingKnowledge: false,
+                missingKnowledge: options.knowledgeAvailable === false,
                 warnings: [],
               }
             : {
                 drafts: [
                   {
+                    complaintSourceId: "00000000-0000-4000-8000-000000000033",
                     content: "Thank you for contacting support.",
                     evidenceSourceIds: [sourceId],
                     unsupportedClaims: [],
@@ -253,7 +264,17 @@ function createHarness(options: HarnessOptions = {}) {
     results:
       options.knowledgeAvailable === false
         ? []
-        : [{ sourceId, excerpt: "Approved support policy." }],
+        : [{ sourceId, excerpt: "Approved support policy.", truncated: false }],
+  }), async () => ({
+    available: true,
+    reason: null,
+    results: [
+      {
+        sourceId: "00000000-0000-4000-8000-000000000033",
+        excerpt: "My payment is delayed.",
+        truncated: false,
+      },
+    ],
   }));
   const quota = { reserve: vi.fn(async () => {}) };
   const orchestrator = createAgentOrchestrator({
@@ -289,7 +310,12 @@ describe("durable agent orchestration", () => {
       true,
     );
     expect(harness.execution.tasks[1]?.output).toMatchObject({
-      drafts: [{ evidenceSourceIds: [sourceId] }],
+      drafts: [
+        {
+          complaintSourceId: "00000000-0000-4000-8000-000000000033",
+          evidenceSourceIds: [sourceId],
+        },
+      ],
     });
     expect(harness.modelCalls).toEqual([
       "flowpilot_agent_plan_v1",

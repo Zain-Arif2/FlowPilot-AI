@@ -24,6 +24,8 @@ import { DocumentsView } from "../documents/documents-view.js";
 import { ExecutionsView } from "../executions/executions-view.js";
 import { SettingsView } from "../settings/settings-view.js";
 import { WorkflowBuilderView } from "../workflow-builder/workflow-builder-view.js";
+import { SupportDashboard } from "../support-dashboard/support-dashboard.js";
+import { AdvancedView } from "../support-dashboard/advanced.js";
 
 export function WorkspacePanel({
   user,
@@ -37,7 +39,7 @@ export function WorkspacePanel({
   const [selectedId, setSelectedId] = useState("");
   const [loadingWorkspaces, setLoadingWorkspaces] = useState(true);
 
-  const [activeView, setActiveView] = useState<AppView>("overview");
+  const [activeView, setActiveView] = useState<AppView>("home");
   const [builderWorkflowId, setBuilderWorkflowId] = useState<string | null>(
     null,
   );
@@ -144,7 +146,7 @@ export function WorkspacePanel({
         activeView={activeView}
         pendingApprovalsCount={pendingApprovalsCount}
         onSelectView={(view) => {
-          if (view !== "history") setSelectedExecutionId(null);
+          if (view !== "workflow-history") setSelectedExecutionId(null);
           if (view !== "builder") {
             setBuilderProposal(null);
           }
@@ -152,6 +154,7 @@ export function WorkspacePanel({
         }}
         onSelectWorkspace={(workspaceId) => {
           setSelectedId(workspaceId);
+          setActiveView("home");
           setBuilderWorkflowId(null);
           setBuilderProposal(null);
           setSelectedExecutionId(null);
@@ -217,6 +220,27 @@ export function WorkspacePanel({
               </div>
             ) : null}
 
+            {activeView === "home" && (
+              <SupportDashboard
+                workspace={selectedWorkspace}
+                documents={resources.documents}
+                onReload={resources.reload}
+              />
+            )}
+
+            {activeView === "support-history" && (
+              <SupportDashboard
+                workspace={selectedWorkspace}
+                documents={resources.documents}
+                onReload={resources.reload}
+                historyOnly
+              />
+            )}
+
+            {activeView === "advanced" && (
+              <AdvancedView onNavigate={setActiveView} />
+            )}
+
             {activeView === "overview" && (
               <DashboardView
                 user={user}
@@ -244,7 +268,7 @@ export function WorkspacePanel({
                 }}
                 onOpenExecution={(executionId) => {
                   setSelectedExecutionId(executionId);
-                  setActiveView("history");
+                  setActiveView("workflow-history");
                 }}
               />
             )}
@@ -266,7 +290,7 @@ export function WorkspacePanel({
                 }}
                 onExecutionStarted={(executionId) => {
                   setSelectedExecutionId(executionId);
-                  setActiveView("history");
+                  setActiveView("workflow-history");
                 }}
                 onReload={resources.reload}
               />
@@ -282,7 +306,7 @@ export function WorkspacePanel({
               />
             )}
 
-            {activeView === "history" && (
+            {activeView === "workflow-history" && (
               <ExecutionsView
                 workspace={selectedWorkspace}
                 workflows={resources.workflows}

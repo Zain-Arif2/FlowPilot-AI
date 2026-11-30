@@ -13,6 +13,7 @@ import { prisma } from "@flowpilot/db/client";
 import {
   createApprovalRepository,
   createAgentRepository,
+  createSupportAnalysisRepository,
   createAuthRepository,
   createWorkspaceRepository,
 } from "@flowpilot/db/repositories";
@@ -36,6 +37,7 @@ import { createReportRepository } from "@flowpilot/db/repositories";
 import { createReportService } from "./modules/reports/service.js";
 import { createApprovalService } from "./modules/approvals/service.js";
 import { createAgentExecutionService } from "./modules/agent-executions/service.js";
+import { createSupportAnalysisService } from "./modules/analyses/service.js";
 import {
   createRateLimitMiddleware,
   createRedisRateLimitStore,
@@ -134,6 +136,9 @@ const services = {
   reports: createReportService(createReportRepository(prisma)),
   approvals: createApprovalService(createApprovalRepository(prisma)),
   agentExecutions: createAgentExecutionService(createAgentRepository(prisma)),
+  supportAnalyses: createSupportAnalysisService(
+    createSupportAnalysisRepository(prisma),
+  ),
   rateLimiter: createRateLimitMiddleware(createRedisRateLimitStore(rateLimitRedis)),
   async checkReadiness() {
     await prisma.$queryRaw`SELECT 1`;

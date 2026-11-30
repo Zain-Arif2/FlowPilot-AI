@@ -3,6 +3,7 @@ import {
   DocumentValidationError,
   extractDocument,
 } from "../src/processors/document.processor.js";
+import { DOCUMENT_MAX_BYTES } from "@flowpilot/shared";
 
 function crc32(bytes: Uint8Array): number {
   let crc = 0xffffffff;
@@ -166,5 +167,19 @@ describe("document extraction and validation", () => {
     await expect(
       extractDocument("txt", Buffer.from("x".repeat(300_001)), 300_001),
     ).rejects.toMatchObject({ code: "DOCUMENT_TEXT_LIMIT" });
+  });
+
+  it("accepts files at the Vercel limit and rejects larger files", async () => {
+    const atLimit = Buffer.alloc(DOCUMENT_MAX_BYTES, 0x20);
+    atLimit[atLimit.length - 1] = 0x61;
+    await expect(
+      extractDocument("txt", atLimit, atLimit.length),
+    ).resolves.toMatchObject({ text: "a" });
+
+    const overLimit = Buffer.alloc(DOCUMENT_MAX_BYTES + 1, 0x20);
+    overLimit[overLimit.length - 1] = 0x61;
+    await expect(
+      extractDocument("txt", overLimit, overLimit.length),
+    ).rejects.toMatchObject({ code: "DOCUMENT_TOO_LARGE" });
   });
 });

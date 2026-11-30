@@ -28,9 +28,14 @@ export async function runResponseAgent(
       finding.sourceId === null ? [] : [finding.sourceId],
     ),
   );
+  const complaintSourceIds = new Set(
+    research.complaintFindings.map((finding) => finding.sourceId),
+  );
   if (
-    output.drafts.some((draft) =>
-      draft.evidenceSourceIds.some((sourceId) => !sourceIds.has(sourceId)),
+    output.drafts.some(
+      (draft) =>
+        !complaintSourceIds.has(draft.complaintSourceId) ||
+        draft.evidenceSourceIds.some((sourceId) => !sourceIds.has(sourceId)),
     )
   ) {
     throw new AgentOutputError("UNSUPPORTED_SOURCE");

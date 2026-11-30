@@ -6,6 +6,7 @@ export * from "./execution.repository.js";
 export * from "./execution-artifact.repository.js";
 export * from "./execution-history.repository.js";
 export * from "./report.repository.js";
+export * from "./support-analysis.repository.js";
 export * from "./workspace-scope.js";
 export * from "./workspace.repository.js";
 export * from "./workflow.repository.js";

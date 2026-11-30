@@ -3,15 +3,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { User, Workspace } from "@flowpilot/shared";
 import {
-  CheckSquare,
   ChevronDown,
-  FileText,
   History,
   LayoutDashboard,
   LogOut,
   Menu,
   Plus,
-  Settings,
   ShieldCheck,
   Workflow,
   X,
@@ -21,10 +18,13 @@ import { FlowPilotLogo } from "../brand/flowpilot-logo.js";
 import { Skeleton } from "../ui/skeleton.js";
 
 export type AppView =
+  | "home"
+  | "support-history"
+  | "advanced"
   | "overview"
   | "builder"
   | "documents"
-  | "history"
+  | "workflow-history"
   | "approvals"
   | "settings";
 
@@ -35,12 +35,9 @@ interface NavItem {
 }
 
 const NAV_ITEMS: readonly NavItem[] = [
-  { id: "overview", label: "Dashboard", icon: LayoutDashboard },
-  { id: "builder", label: "Workflow Builder", icon: Workflow },
-  { id: "documents", label: "Documents", icon: FileText },
-  { id: "history", label: "Workflow History", icon: History },
-  { id: "approvals", label: "Approval Center", icon: CheckSquare },
-  { id: "settings", label: "Settings", icon: Settings },
+  { id: "home", label: "Home", icon: LayoutDashboard },
+  { id: "support-history", label: "History", icon: History },
+  { id: "advanced", label: "Advanced", icon: Workflow },
 ];
 
 interface AppShellProps {
@@ -73,15 +70,24 @@ export function AppShell({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const mobileMenuPanelRef = useRef<HTMLDivElement>(null);
 
-  const activeNav = NAV_ITEMS.find((item) => item.id === activeView);
+  const activeNav = NAV_ITEMS.find((item) => item.id === activeView) ??
+    {
+      home: { label: "Home" },
+      "support-history": { label: "History" },
+      advanced: { label: "Advanced" },
+      overview: { label: "Workflow overview" },
+      builder: { label: "Workflow Builder" },
+      documents: { label: "Documents" },
+      "workflow-history": { label: "Workflow History" },
+      approvals: { label: "Approval Center" },
+      settings: { label: "Settings" },
+    }[activeView] ?? { label: "FlowPilot AI" };
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
 
     const previouslyFocused =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const panel = mobileMenuPanelRef.current;
     const focusables = () =>
       Array.from(
@@ -211,7 +217,10 @@ export function AppShell({
       >
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
-          const isActive = activeView === item.id;
+          const isActive =
+            activeView === item.id ||
+            (item.id === "advanced" &&
+              !["home", "support-history", "advanced"].includes(activeView));
           return (
             <button
               key={item.id}
@@ -333,10 +342,7 @@ export function AppShell({
 
           <div className="flex shrink-0 items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#e3e2ec] bg-[#fafafe] px-2.5 py-1 text-xs font-medium text-[#545363]">
-              <ShieldCheck
-                className="h-3.5 w-3.5 text-[#6d4aff]"
-                aria-hidden="true"
-              />
+              <ShieldCheck className="h-3.5 w-3.5 text-[#6d4aff]" aria-hidden="true" />
               <span className="hidden sm:inline">Private workspace</span>
               <span className="sm:hidden">Private</span>
             </span>
@@ -348,4 +354,3 @@ export function AppShell({
     </div>
   );
 }
-

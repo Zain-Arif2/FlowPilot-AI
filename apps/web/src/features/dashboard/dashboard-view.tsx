@@ -369,7 +369,7 @@ export function DashboardView({
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => onNavigate("history")}
+              onClick={() => onNavigate("workflow-history")}
             >
               View all
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

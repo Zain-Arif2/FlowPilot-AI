@@ -16,10 +16,30 @@ export const KnowledgeSearchOutputSchema = z
           .object({
             sourceId: UuidSchema,
             excerpt: z.string().max(1_000),
+            truncated: z.boolean(),
           })
           .strict(),
       )
       .max(20),
+  })
+  .strict();
+
+export const ComplaintReadInputSchema = z.object({}).strict();
+export const ComplaintReadOutputSchema = z
+  .object({
+    available: z.boolean(),
+    reason: z.string().max(300).nullable(),
+    results: z
+      .array(
+        z
+          .object({
+            sourceId: UuidSchema,
+            excerpt: z.string().min(1).max(4_000),
+            truncated: z.boolean(),
+          })
+          .strict(),
+      )
+      .max(10),
   })
   .strict();
 
@@ -54,10 +74,17 @@ export interface AgentToolContext {
 
 export interface ApprovedKnowledgeSearch {
   (
-    context: Pick<AgentToolContext, "userId" | "workspaceId">,
+    context: Pick<AgentToolContext, "userId" | "workspaceId" | "executionId">,
     query: string,
     signal: AbortSignal,
   ): Promise<z.infer<typeof KnowledgeSearchOutputSchema>>;
+}
+
+export interface ComplaintSourceRead {
+  (
+    context: Pick<AgentToolContext, "userId" | "workspaceId" | "executionId">,
+    signal: AbortSignal,
+  ): Promise<z.infer<typeof ComplaintReadOutputSchema>>;
 }
 
 export interface ToolDefinition {
@@ -91,6 +118,11 @@ export class AgentToolError extends Error {
 
 export function createAgentToolRegistry(
   searchApprovedKnowledge: ApprovedKnowledgeSearch,
+  readComplaintSources: ComplaintSourceRead = async () => ({
+    available: false,
+    reason: "No complaint sources are configured.",
+    results: [],
+  }),
 ): AgentToolRegistry {
   const definitions: readonly ToolDefinition[] = [
     {
@@ -101,8 +133,28 @@ export function createAgentToolRegistry(
       async execute(input, context, signal) {
         const parsed = KnowledgeSearchInputSchema.parse(input);
         return searchApprovedKnowledge(
-          { userId: context.userId, workspaceId: context.workspaceId },
+          {
+            userId: context.userId,
+            workspaceId: context.workspaceId,
+            executionId: context.executionId,
+          },
           parsed.query,
+          signal,
+        );
+      },
+    },
+    {
+      id: "support.read_complaints",
+      timeoutMs: 5_000,
+      inputSchema: ComplaintReadInputSchema,
+      outputSchema: ComplaintReadOutputSchema,
+      async execute(_input, context, signal) {
+        return readComplaintSources(
+          {
+            userId: context.userId,
+            workspaceId: context.workspaceId,
+            executionId: context.executionId,
+          },
           signal,
         );
       },

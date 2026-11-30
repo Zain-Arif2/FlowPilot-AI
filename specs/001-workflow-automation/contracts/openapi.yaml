@@ -726,10 +726,22 @@ paths:
   /workspaces/{workspaceId}/analyses:
     parameters:
       - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      operationId: listSupportAnalyses
+      summary: List support analyses in a workspace
+      responses:
+        '200':
+          description: Workspace-scoped analyses and any completed results
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SupportAnalysis'
     post:
       operationId: createSupportAnalysis
       summary: Start a complaint and FAQ support analysis
-      description: Phase C target. Creates findings, draft replies, and a report; never sends a reply.
+      description: Creates findings, draft replies, and a report; never sends a reply.
       requestBody:
         required: true
         content:
@@ -761,7 +773,7 @@ paths:
     get:
       operationId: getSupportAnalysis
       summary: Get analysis progress, report, evidence, and draft replies
-      description: Phase C target; all content is workspace-scoped.
+      description: All content is workspace-scoped.
       responses:
         '200':
           description: Analysis result and reply drafts
@@ -771,15 +783,9 @@ paths:
                 $ref: '#/components/schemas/SupportAnalysis'
         '404':
           $ref: '#/components/responses/NotFound'
-  /workspaces/{workspaceId}/analyses/{analysisId}/replies/{replyId}:
+  /workspaces/{workspaceId}/replies/{replyId}:
     parameters:
       - $ref: '#/components/parameters/WorkspaceId'
-      - name: analysisId
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
       - name: replyId
         in: path
         required: true
@@ -789,7 +795,7 @@ paths:
     patch:
       operationId: updateReplyDraft
       summary: Edit a reply draft
-      description: Phase C target; Member/Admin only after Phase D role enforcement.
+      description: Editing is workspace-scoped; Phase D adds Member/Admin role enforcement.
       requestBody:
         required: true
         content:
@@ -797,12 +803,15 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [content]
+              required: [content, expectedRevision]
               properties:
                 content:
                   type: string
                   minLength: 1
                   maxLength: 10000
+                expectedRevision:
+                  type: integer
+                  minimum: 1
       responses:
         '200':
           description: Updated draft revision
@@ -814,15 +823,9 @@ paths:
           $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/InvalidInput'
-  /workspaces/{workspaceId}/analyses/{analysisId}/replies/{replyId}/decision:
+  /workspaces/{workspaceId}/replies/{replyId}/decisions:
     parameters:
       - $ref: '#/components/parameters/WorkspaceId'
-      - name: analysisId
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
       - name: replyId
         in: path
         required: true
@@ -832,7 +835,7 @@ paths:
     post:
       operationId: decideReplyDraft
       summary: Approve or reject a reply draft revision
-      description: Phase C/D target. Reviewer/Admin only in Phase D; records actor and time.
+      description: Records the decision actor and time; Phase D adds Reviewer/Admin role enforcement.
       requestBody:
         required: true
         content:
@@ -840,12 +843,12 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [decision, revision]
+              required: [decision, expectedRevision]
               properties:
                 decision:
                   type: string
                   enum: [approved, rejected]
-                revision:
+                expectedRevision:
                   type: integer
                   minimum: 1
       responses:
@@ -854,7 +857,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ReplyDecision'
+                $ref: '#/components/schemas/ReplyDraft'
         '409':
           $ref: '#/components/responses/Conflict'
         '404':

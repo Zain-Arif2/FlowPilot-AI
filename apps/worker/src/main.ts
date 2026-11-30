@@ -5,6 +5,7 @@ import {
   createReportRepository,
   createWorkspaceRepository,
   createAgentRepository,
+  createSupportAnalysisRepository,
 } from "@flowpilot/db/repositories";
 import {
   assertFreeOpenRouterModel,
@@ -34,6 +35,10 @@ import { AGENT_REGISTRY } from "./agents/registry.js";
 import { createAgentToolRegistry } from "./agents/tools/registry.js";
 import { createOpenRouterQuota } from "./agents/quota.js";
 import { createAgentOrchestrator } from "./agents/orchestrator.js";
+import {
+  createSupportAgentTools,
+  createSupportAnalysisProcessor,
+} from "./processors/support-analysis.processor.js";
 
 export async function startWorkerFoundation(): Promise<void> {
   const required = (name: string): string => {
@@ -179,11 +184,12 @@ export async function startWorkerFoundation(): Promise<void> {
       ),
   });
   const agentRepository = createAgentRepository(prisma);
-  const agentTools = createAgentToolRegistry(async () => ({
-    available: false,
-    reason: "No approved knowledge search is configured.",
-    results: [],
-  }));
+  const supportAnalyses = createSupportAnalysisRepository(prisma);
+  const supportTools = createSupportAgentTools(supportAnalyses, storage);
+  const agentTools = createAgentToolRegistry(
+    (context) => supportTools.searchApprovedKnowledge(context),
+    (context) => supportTools.readComplaintSources(context),
+  );
   const agentOrchestrator = createAgentOrchestrator({
     repository: agentRepository,
     model: agentModel,
@@ -206,8 +212,13 @@ export async function startWorkerFoundation(): Promise<void> {
   const workflowWorker = createWorkflowWorker(runtime.connection, (job) =>
     workflowProcessor(job),
   );
-  const agentWorker = createAgentWorker(runtime.connection, (job) =>
-    agentOrchestrator.process(job),
+  const agentWorker = createAgentWorker(
+    runtime.connection,
+    createSupportAnalysisProcessor({
+      processAgentExecution: (job) => agentOrchestrator.process(job),
+      agents: agentRepository,
+      analyses: supportAnalyses,
+    }),
   );
 
   const handleWorkerError = (error: Error): void => {

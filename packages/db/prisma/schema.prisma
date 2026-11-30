@@ -80,6 +80,30 @@ enum AgentTaskStatus {
   skipped
 }
 
+enum SupportAnalysisStatus {
+  queued
+  running
+  succeeded
+  partial
+  failed
+}
+
+enum AnalysisSourceRole {
+  complaint
+  faq
+}
+
+enum ReplyDraftStatus {
+  draft
+  approved
+  rejected
+}
+
+enum ReplyDecisionValue {
+  approved
+  rejected
+}
+
 model User {
   id                     String           @id @default(uuid()) @db.Uuid
   email                  String           @unique
@@ -92,6 +116,8 @@ model User {
   workspaces             Workspace[]
   uploadedFiles          Document[]
   createdAgentExecutions AgentExecution[] @relation("AgentExecutionCreator")
+  createdSupportAnalyses SupportAnalysis[] @relation("SupportAnalysisCreator")
+  replyDecisions         ReplyDecision[]   @relation("ReplyDecisionActor")
 }
 
 model RefreshToken {
@@ -131,6 +157,11 @@ model Workspace {
   pendingReports     PendingReport[]
   agentExecutions    AgentExecution[]
   agentTasks         AgentTask[]
+  supportAnalyses    SupportAnalysis[]
+  analysisSources    AnalysisSource[]
+  supportReports     SupportReport[]
+  replyDrafts        ReplyDraft[]
+  replyDecisions     ReplyDecision[]
 
   @@unique([id, ownerId])
   @@index([ownerId, createdAt])
@@ -168,6 +199,7 @@ model Document {
   reports            Report[]            @relation("ReportSourceDocument")
   pendingReports     PendingReport[]     @relation("PendingReportSourceDocument")
   executionArtifacts ExecutionArtifact[] @relation("ExecutionArtifactSourceDocument")
+  analysisSources    AnalysisSource[]
 
   @@unique([workspaceId, id])
   @@index([workspaceId, createdAt])
@@ -400,6 +432,7 @@ model AgentExecution {
   workspace   Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   createdBy   User                 @relation("AgentExecutionCreator", fields: [createdById], references: [id], onDelete: Restrict)
   tasks       AgentTask[]
+  supportAnalysis SupportAnalysis? @relation("SupportAnalysisExecution")
 
   @@unique([workspaceId, id])
   @@index([workspaceId, status, createdAt])
@@ -437,4 +470,101 @@ model AgentTaskDependency {
 
   @@id([workspaceId, executionId, taskId, dependsOnTaskId])
   @@index([workspaceId, executionId, dependsOnTaskId])
+}
+
+model SupportAnalysis {
+  id               String                @id @default(uuid()) @db.Uuid
+  workspaceId      String                @db.Uuid
+  createdById      String                @db.Uuid
+  agentExecutionId String                @unique @db.Uuid
+  goal             String                @db.VarChar(4000)
+  status           SupportAnalysisStatus @default(queued)
+  errorCode        String?               @db.VarChar(80)
+  createdAt        DateTime              @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime              @updatedAt @db.Timestamptz(6)
+  workspace        Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy        User                  @relation("SupportAnalysisCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  agentExecution   AgentExecution        @relation("SupportAnalysisExecution", fields: [workspaceId, agentExecutionId], references: [workspaceId, id], onDelete: Cascade)
+  sources          AnalysisSource[]
+  report           SupportReport?
+  drafts           ReplyDraft[]
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, agentExecutionId])
+  @@index([workspaceId, status, createdAt])
+}
+
+model AnalysisSource {
+  id          String            @id @default(uuid()) @db.Uuid
+  workspaceId String            @db.Uuid
+  analysisId  String            @db.Uuid
+  documentId  String            @db.Uuid
+  role        AnalysisSourceRole
+  createdAt   DateTime          @default(now()) @db.Timestamptz(6)
+  workspace   Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  analysis    SupportAnalysis   @relation(fields: [workspaceId, analysisId], references: [workspaceId, id], onDelete: Cascade)
+  document    Document          @relation(fields: [workspaceId, documentId], references: [workspaceId, id], onDelete: Cascade)
+  replyDrafts ReplyDraft[]
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, analysisId, id])
+  @@unique([workspaceId, analysisId, role, documentId])
+  @@index([workspaceId, analysisId, role])
+}
+
+model SupportReport {
+  id              String          @id @default(uuid()) @db.Uuid
+  workspaceId     String          @db.Uuid
+  analysisId      String          @db.Uuid
+  summary         String          @db.VarChar(2000)
+  findings        Json            @db.JsonB
+  incompleteTasks Json            @db.JsonB
+  failedTasks     Json            @db.JsonB
+  missingKnowledge Boolean        @default(false)
+  warnings        Json            @default("[]") @db.JsonB
+  createdAt       DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime        @updatedAt @db.Timestamptz(6)
+  workspace       Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  analysis        SupportAnalysis @relation(fields: [workspaceId, analysisId], references: [workspaceId, id], onDelete: Cascade)
+
+  @@unique([workspaceId, analysisId])
+  @@index([workspaceId, createdAt])
+}
+
+model ReplyDraft {
+  id                String           @id @default(uuid()) @db.Uuid
+  workspaceId       String           @db.Uuid
+  analysisId        String           @db.Uuid
+  complaintSourceId String           @db.Uuid
+  content           String           @db.Text
+  evidence          Json             @db.JsonB
+  unsupportedClaims Json             @db.JsonB
+  revision          Int              @default(1)
+  status            ReplyDraftStatus @default(draft)
+  createdAt         DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime         @updatedAt @db.Timestamptz(6)
+  workspace         Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  analysis          SupportAnalysis  @relation(fields: [workspaceId, analysisId], references: [workspaceId, id], onDelete: Cascade)
+  complaintSource   AnalysisSource   @relation(fields: [workspaceId, analysisId, complaintSourceId], references: [workspaceId, analysisId, id], onDelete: Cascade)
+  decisions         ReplyDecision[]
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, analysisId, complaintSourceId])
+  @@index([workspaceId, analysisId, status])
+}
+
+model ReplyDecision {
+  id          String             @id @default(uuid()) @db.Uuid
+  workspaceId String             @db.Uuid
+  replyDraftId String            @db.Uuid
+  revision    Int
+  decision    ReplyDecisionValue
+  decidedById String             @db.Uuid
+  decidedAt   DateTime           @default(now()) @db.Timestamptz(6)
+  workspace   Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  replyDraft  ReplyDraft         @relation(fields: [workspaceId, replyDraftId], references: [workspaceId, id], onDelete: Cascade)
+  decidedBy   User               @relation("ReplyDecisionActor", fields: [decidedById], references: [id], onDelete: Restrict)
+
+  @@unique([workspaceId, replyDraftId, revision])
+  @@index([workspaceId, decidedById, decidedAt])
 }

@@ -14,6 +14,7 @@ import { createExecutionRouter } from "./modules/executions/routes.js";
 import { createReportRouter } from "./modules/reports/routes.js";
 import { createApprovalRouter } from "./modules/approvals/routes.js";
 import { createAgentExecutionRouter } from "./modules/agent-executions/routes.js";
+import { createSupportAnalysisRouter } from "./modules/analyses/routes.js";
 import { apiLogger } from "./middleware/logger.js";
 import type {
   ApprovalService,
@@ -22,6 +23,7 @@ import type {
   DocumentService,
   ExecutionService,
   ReportService,
+  SupportAnalysisService,
   WorkflowService,
   WorkspaceService,
 } from "./services/contracts.js";
@@ -35,6 +37,7 @@ export interface ApiServices {
   readonly reports?: ReportService;
   readonly approvals?: ApprovalService;
   readonly agentExecutions?: AgentExecutionService;
+  readonly supportAnalyses?: SupportAnalysisService;
   readonly rateLimiter?: RequestHandler;
   readonly checkReadiness?: () => Promise<void>;
 }
@@ -122,6 +125,16 @@ export function createApp(
         "/workspaces",
         createAgentExecutionRouter(
           services.agentExecutions,
+          services.workspaces,
+          authenticate,
+        ),
+      );
+    }
+    if (services.supportAnalyses) {
+      api.use(
+        "/workspaces",
+        createSupportAnalysisRouter(
+          services.supportAnalyses,
           services.workspaces,
           authenticate,
         ),

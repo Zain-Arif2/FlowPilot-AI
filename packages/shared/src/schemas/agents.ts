@@ -13,6 +13,7 @@ export const AgentRoleSchema = z.enum(["research", "response", "reporting"]);
 export const AgentStatusSchema = z.enum(["enabled", "disabled"]);
 export const AgentToolIdSchema = z.enum([
   "knowledge.search_approved",
+  "support.read_complaints",
   "execution.read_task_status",
 ]);
 export const AgentExecutionStatusSchema = z.enum([
@@ -79,6 +80,17 @@ export const ResearchOutputSchema = z
           .strict(),
       )
       .max(20),
+    complaintFindings: z
+      .array(
+        z
+          .object({
+            claim: z.string().trim().min(1).max(1_000),
+            sourceId: UuidSchema,
+            excerpt: z.string().trim().min(1).max(1_000),
+          })
+          .strict(),
+      )
+      .max(20),
     missingKnowledge: z.boolean(),
     warnings: z.array(z.string().trim().min(1).max(500)).max(20),
   })
@@ -90,6 +102,7 @@ export const ResponseOutputSchema = z
       .array(
         z
           .object({
+            complaintSourceId: UuidSchema,
             content: z.string().trim().min(1).max(10_000),
             evidenceSourceIds: z.array(UuidSchema).max(20),
             unsupportedClaims: z.array(z.string().trim().min(1).max(500)).max(20),
@@ -98,7 +111,17 @@ export const ResponseOutputSchema = z
       )
       .max(10),
   })
-  .strict();
+  .strict()
+  .superRefine((output, context) => {
+    const sourceIds = output.drafts.map((draft) => draft.complaintSourceId);
+    if (new Set(sourceIds).size !== sourceIds.length) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["drafts"],
+        message: "Only one draft is allowed for each complaint source.",
+      });
+    }
+  });
 
 export const ReportingOutputSchema = z
   .object({

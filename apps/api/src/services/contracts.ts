@@ -19,6 +19,11 @@ import type {
   WorkflowProposalRequest,
   StartExecutionRequest,
   RetryExecutionRequest,
+  SupportAnalysisCreateRequest,
+  SupportAnalysisDto,
+  ReplyDraftDto,
+  ReplyDraftEditRequest,
+  ReplyDecisionRequest,
 } from "@flowpilot/shared";
 
 export interface IssuedAuthTokens {
@@ -149,4 +154,30 @@ export interface AgentExecutionService {
     workspaceId: string,
     executionId: string,
   ): Promise<AgentExecutionStatusResponse | null>;
+}
+
+export interface SupportAnalysisService {
+  create(
+    userId: string,
+    workspaceId: string,
+    input: SupportAnalysisCreateRequest,
+  ): Promise<SupportAnalysisDto>;
+  list(userId: string, workspaceId: string): Promise<SupportAnalysisDto[]>;
+  get(
+    userId: string,
+    workspaceId: string,
+    analysisId: string,
+  ): Promise<SupportAnalysisDto | null>;
+  updateReply(
+    userId: string,
+    workspaceId: string,
+    replyId: string,
+    input: ReplyDraftEditRequest,
+  ): Promise<ReplyDraftDto>;
+  decideReply(
+    userId: string,
+    workspaceId: string,
+    replyId: string,
+    input: ReplyDecisionRequest,
+  ): Promise<ReplyDraftDto>;
 }

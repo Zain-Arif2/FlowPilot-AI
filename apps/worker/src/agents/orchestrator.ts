@@ -143,6 +143,7 @@ function researchFromDependencies(
   if (output === null || output === undefined) {
     return ResearchOutputSchema.parse({
       findings: [],
+      complaintFindings: [],
       missingKnowledge: true,
       warnings: ["No successful Research handoff was available."],
     });

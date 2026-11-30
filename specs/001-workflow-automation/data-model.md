@@ -188,11 +188,12 @@ them published; duplicate delivery is safe.
 
 ## Additive Entities for Phases B–D
 
-Agent execution/task entities are now represented in the Prisma schema and
-application code. Their additive migration has not been applied. Phase C/D
-entities remain planned. Agent definitions are code-owned; each migration is
-additive, and its complete SQL must be shown and explicitly approved before
-application to the shared database.
+Agent execution/task and Phase C support-analysis entities are represented in
+the Prisma schema and application code. Their additive migrations have not
+been applied; database-backed RLS behavior remains unverified. Phase D
+membership/invitation entities remain planned. Agent definitions are code-owned;
+each migration is additive, and its complete SQL must be shown and explicitly
+approved before application to the shared database.
 
 ### AgentDefinition (code registry)
 
@@ -281,12 +282,13 @@ Reviewer or Admin to decide them; all content remains workspace-scoped.
 - `User 1—N Session` and `User 1—N Workspace`.
 - `Workspace 1—N Document, Workflow, Execution, Report, Approval, and
   ExecutionEvent`.
-- Planned: `Workspace 1—N WorkspaceMember, WorkspaceInvite, AgentExecution,
-  SupportAnalysis, SupportReport, ReplyDraft, and ReplyDecision`.
-- Planned: `AgentExecution 1—N AgentTask`; `AgentTaskDependency` links tasks
-  only within the same execution/workspace; `SupportAnalysis 1—N AnalysisSource,
-  SupportReport, and ReplyDraft`; each reply revision may have one immutable
-  `ReplyDecision`.
+- Implemented: `Workspace 1—N AgentExecution, SupportAnalysis, SupportReport,
+  ReplyDraft, and ReplyDecision`; Phase D planned: `Workspace 1—N
+  WorkspaceMember, WorkspaceInvite`.
+- Implemented: `AgentExecution 1—N AgentTask`; `AgentTaskDependency` links
+  tasks only within the same execution/workspace; `SupportAnalysis 1—N
+  AnalysisSource, SupportReport, and ReplyDraft`; each reply revision may have
+  one immutable `ReplyDecision`. Phase D adds membership and invitations.
 - `Workflow 1—N Execution`; each execution keeps an immutable graph snapshot.
 - `Execution 1—N ExecutionStep 1—N StepAttempt`.
 - `ExecutionStep 1—0..1 ExecutionArtifact`; an artifact is scoped to the same

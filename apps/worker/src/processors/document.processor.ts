@@ -11,9 +11,9 @@ import {
   CLOUDINARY_RESOURCE_TYPE,
   CLOUDINARY_DELIVERY_TYPE,
 } from "@flowpilot/shared/storage/cloudinary";
+import { DOCUMENT_MAX_BYTES } from "@flowpilot/shared";
 import { workerLogger } from "../logger.js";
 
-const MAX_FILE_BYTES = 20_000_000;
 const MAX_NATIVE_PDF_PAGES = 100;
 const MAX_EXTRACTED_CHARACTERS = 300_000;
 
@@ -21,6 +21,7 @@ export class DocumentValidationError extends Error {
   constructor(
     readonly code:
       | "DOCUMENT_SIZE_MISMATCH"
+      | "DOCUMENT_TOO_LARGE"
       | "DOCUMENT_CORRUPT"
       | "DOCUMENT_ENCRYPTED"
       | "DOCUMENT_UNSUPPORTED"
@@ -123,11 +124,10 @@ export async function extractDocument(
   bytes: Uint8Array,
   expectedByteSize: number,
 ): Promise<ExtractedDocument> {
-  if (
-    bytes.byteLength === 0 ||
-    bytes.byteLength > MAX_FILE_BYTES ||
-    bytes.byteLength !== expectedByteSize
-  ) {
+  if (bytes.byteLength > DOCUMENT_MAX_BYTES) {
+    throw new DocumentValidationError("DOCUMENT_TOO_LARGE");
+  }
+  if (bytes.byteLength === 0 || bytes.byteLength !== expectedByteSize) {
     throw new DocumentValidationError("DOCUMENT_SIZE_MISMATCH");
   }
 

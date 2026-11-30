@@ -77,7 +77,10 @@ const definitions: readonly RegisteredAgent[] = [
       role: "research",
       instructions:
         "Research v1: use only results from the approved-knowledge tool. Mark missing knowledge explicitly. Never infer facts without a source.",
-      allowedToolIds: ["knowledge.search_approved"],
+      allowedToolIds: [
+        "knowledge.search_approved",
+        "support.read_complaints",
+      ],
       status: "enabled",
     },
     ResearchInputSchema,
@@ -85,7 +88,7 @@ const definitions: readonly RegisteredAgent[] = [
     {
       type: "object",
       additionalProperties: false,
-      required: ["findings", "missingKnowledge", "warnings"],
+      required: ["findings", "complaintFindings", "missingKnowledge", "warnings"],
       properties: {
         findings: {
           type: "array",
@@ -98,6 +101,20 @@ const definitions: readonly RegisteredAgent[] = [
               claim: { type: "string", minLength: 1, maxLength: 1_000 },
               sourceId: { type: ["string", "null"], format: "uuid" },
               excerpt: { type: ["string", "null"], maxLength: 1_000 },
+            },
+          },
+        },
+        complaintFindings: {
+          type: "array",
+          maxItems: 20,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["claim", "sourceId", "excerpt"],
+            properties: {
+              claim: { type: "string", minLength: 1, maxLength: 1_000 },
+              sourceId: { type: "string", format: "uuid" },
+              excerpt: { type: "string", minLength: 1, maxLength: 1_000 },
             },
           },
         },
@@ -133,8 +150,14 @@ const definitions: readonly RegisteredAgent[] = [
           items: {
             type: "object",
             additionalProperties: false,
-            required: ["content", "evidenceSourceIds", "unsupportedClaims"],
+            required: [
+              "complaintSourceId",
+              "content",
+              "evidenceSourceIds",
+              "unsupportedClaims",
+            ],
             properties: {
+              complaintSourceId: { type: "string", format: "uuid" },
               content: { type: "string", minLength: 1, maxLength: 10_000 },
               evidenceSourceIds: {
                 type: "array",

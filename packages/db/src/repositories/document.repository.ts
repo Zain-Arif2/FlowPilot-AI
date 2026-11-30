@@ -220,6 +220,33 @@ export function createDocumentRepository(client: PrismaClient) {
         if (!document) return false;
         if (document.status === DocumentStatus.deleting) return true;
 
+        const affectedAnalyses = await transaction.supportAnalysis.findMany({
+          where: {
+            workspaceId: context.workspaceId,
+            sources: { some: { documentId } },
+          },
+          select: { id: true, agentExecutionId: true },
+        });
+        const agentExecutionIds = affectedAnalyses.map(
+          (analysis) => analysis.agentExecutionId,
+        );
+        if (affectedAnalyses.length > 0) {
+          await transaction.supportAnalysis.deleteMany({
+            where: {
+              workspaceId: context.workspaceId,
+              id: { in: affectedAnalyses.map((analysis) => analysis.id) },
+            },
+          });
+        }
+        if (agentExecutionIds.length > 0) {
+          await transaction.agentExecution.deleteMany({
+            where: {
+              workspaceId: context.workspaceId,
+              id: { in: agentExecutionIds },
+            },
+          });
+        }
+
         const reports = await transaction.report.findMany({
           where: {
             workspaceId: context.workspaceId,

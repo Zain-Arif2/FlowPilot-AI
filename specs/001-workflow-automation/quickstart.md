@@ -2,9 +2,9 @@
 
 This guide covers the existing FlowPilot AI baseline and the ordered A–D
 roadmap. The repository contains the web app, API, worker, workflow builder,
-approvals, execution history, Phase A registration/focus fixes, and the Phase B
-agent foundation. The support dashboard and team roles remain planned work and
-MUST NOT be treated as implemented until their phase tasks and tests pass.
+approvals, execution history, Phase A registration/focus fixes, the Phase B
+agent foundation, and the Phase C support dashboard. Phase D team roles remain
+planned work.
 
 ## Prerequisites
 
@@ -35,10 +35,8 @@ MUST NOT be treated as implemented until their phase tasks and tests pass.
    and `CLOUDINARY_API_SECRET` from your Cloudinary dashboard. Set
    `CLOUDINARY_SIGNED_URL_TTL_SECONDS` (default 300) for authenticated asset
    access. The upload request-body limit is `DOCUMENT_MAX_BYTES=4000000`
-   because of the Vercel request-body limit. The checked-in shared schema and
-   config enforce 4,000,000 bytes; the worker parser's larger capacity does not
-   increase what can pass through Vercel. Phase C must align code, tests, and
-   UI messaging to 4,000,000 bytes. The API forwards raw file bytes to
+   because of the Vercel request-body limit. The checked-in shared schema,
+   config, worker parser, and UI enforce 4,000,000 bytes. The API forwards raw file bytes to
    Cloudinary server-side; browsers do not upload directly.
 5. Add the OpenRouter credentials, `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET`
    (at least 32 characters each, distinct), and set `APP_ORIGIN` to the local
@@ -91,35 +89,34 @@ before changing from direct connections to pooled connections.
 
 ## Automated Checks
 
-The Phase B checkout was validated with:
+The Phase C checkout was validated with:
 
 ```text
 pnpm install --frozen-lockfile
 pnpm run db:generate
 pnpm run lint
-pnpm test                      # 47 files: 46 passed, 1 skipped; 173 tests passed, 1 skipped
+pnpm test                      # 53 files: 52 passed, 1 skipped; 190 tests passed, 1 skipped
 pnpm run build                 # all workspaces
 pnpm run typecheck             # all workspaces; run after build
 ```
 
 The suite includes mocked Phase B orchestration, tool, quota, API, and
-repository-isolation tests. The opt-in live OpenRouter test was skipped; no live
-provider compatibility is claimed. The disposable PostgreSQL/RLS and
-Redis-backed Phase B integration tests are present but were not run because no
-isolated services were configured and the additive agent migration remains
-unapplied.
+repository-isolation tests, plus Phase C support-analysis worker, API contract,
+database repository, and jsdom dashboard tests. The opt-in live OpenRouter test
+was skipped; no live provider compatibility is claimed. The disposable
+PostgreSQL/RLS and Redis-backed integration tests were not run because no
+isolated services were configured and the additive migrations remain unapplied.
 
 The API contract YAML parsed successfully as OpenAPI 3.1.0. Redocly lint passed
 with two non-blocking warnings: the API info section has no license field, and
 the health endpoint has no 4xx response. The Next.js build reports a
 non-blocking warning that its ESLint plugin is not configured.
 
-The prior record also claims a synthetic 20 MB / 100-page PDF extraction
-benchmark of 458 ms; it measured parsing only. That 20 MB size conflicts with
-the current 4 MB API/shared-schema cap and must not be used as evidence for
-the current effective upload limit. The earlier source review and test counts
-are historical claims, not verification of the new phases. Database-backed
-policy behavior still requires isolated integration testing.
+The current synthetic parser tests exercise a PDF at the 4,000,000-byte
+request-body ceiling and 100 pages. These are parser tests, not evidence of
+hosted upload behavior. Database-backed RLS behavior still requires isolated
+integration testing. The support dashboard's responsive/accessibility
+walkthrough and first-use time-to-understand criterion require manual testing.
 
 Do not run `pnpm run test:integration` against production or shared Neon,
 Upstash, or object-storage resources. Use a separate, disposable non-production

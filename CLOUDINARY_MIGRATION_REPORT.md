@@ -1,8 +1,14 @@
 # FlowPilot AI Cloudinary Migration Report
 
+> Historical migration snapshot. Its configurable 10/20 MB application limits
+> are superseded: the current effective upload limit is 4,000,000 bytes due to
+> the Vercel request-body limit. Cloudinary plan limits below are provider
+> limits, not the application's configured upload target.
+
 ## 1. Files Created/Modified/Removed
 
 ### Created
+
 - **`packages/shared/src/storage/cloudinary.ts`**: Complete Cloudinary Node.js SDK adapter with:
   - `createCloudinaryStorage()` factory function
   - `uploadAsset()` - signed upload with response verification
@@ -109,17 +115,19 @@
   - Removed direct-upload claims; upload goes through API endpoint
 
 ### Modified
+
 - **`packages/db/prisma/schema.prisma`**: Added new Cloudinary fields to Document and ExecutionArtifact models (see "Created" migration above)
 - **`packages/db/src/repositories/document.repository.ts`**: Updated to use new `sourcePublicId`, `sourceResourceType`, `sourceDeliveryType`, `sourceFormat`, `sourceAssetId`, `sourceUploadedAt` fields; added `markRetrying()` method
 - **`packages/db/src/repositories/execution-artifact.repository.ts`**: Updated to use `publicId`, `resourceType`, `deliveryType`, `format` asset map instead of `objectKey` string
 - **`packages/db/src/repositories/execution.repository.ts`**: Updated to use `publicId`, `resourceType`, `deliveryType`, `format` asset map instead of `objectKey` string
-- **`packages/shared/src/schemas/resources.ts`**: 
+- **`packages/shared/src/schemas/resources.ts`**:
   - Renamed `DOCUMENT_MAX_BYTES` from hardcoded `20_000_000` to configurable value
-  - Added `DocumentUploadLimitsSchema` 
+  - Added `DocumentUploadLimitsSchema`
   - Added `maxUploadBytes` to `DocumentUploadIntentSchema`
 - **`packages/shared/src/schemas/common.ts`**: (verified UuidSchema available for export)
 
 ### Removed
+
 - **`@aws-sdk/client-s3`** from `@flowpilot/api` workspace (uninstalled)
 - **`@aws-sdk/client-s3`** from `@flowpilot/worker` workspace (uninstalled)
 - **`@aws-sdk/s3-request-presigner`** from `@flowpilot/api` workspace (uninstalled, was already partially removed)
@@ -139,6 +147,7 @@
 ## 3. Cloudinary Architecture
 
 ### Upload Flow
+
 1. **Browser** → `POST /:workspaceId/documents` → API creates upload intent with Cloudinary public ID
 2. **Browser** → `PUT /:workspaceId/documents/:documentId/upload` → API:
    - Validates `content-type` (pdf/docx/txt only)
@@ -150,23 +159,26 @@
 3. **API** → `POST /:workspaceId/documents/:documentId/complete` →:
    - Calls `storage.inspectAsset()` to verify upload
    - Verifies `bytes` match `document.byteSize`
-   - Calls `repository.markUploaded()` 
+   - Calls `repository.markUploaded()`
    - Transitions document to `validating` status; enqueues worker job
 4. **Worker** `document.validation` job → reads `sourcePublicId` from DB → `storage.readAsset()` → `extractDocument()` → `storage.putObject()` for extracted text → `repository.markReady()`
 5. **Reports/artifacts** stored in PostgreSQL; source document, extracted text, and JSON artifacts referenced by Cloudinary `publicId`
 
 ### Retrieval Flow
+
 - **Signed delivery URL**: `GET cloudinary.com/.../private_download_url` with `type: "authenticated"`, `resource_type: "raw"`, `expires_at`
 - **Authenticated assets**: Only originals and derivations accessible via signed URLs
 - **`sign_url: true`** delivery type ensures private storage
 
 ### Deletion Flow
+
 - **Document deletion**: `markDeleting()` → outbox `object.delete` event → cleanup worker → `storage.deletePrefix(prefix)` removes all assets under `flowpilot/workspaces/{workspaceId}/documents/{documentId}/`
 - **Artifact deletion**: `deleteForExecution()` → `storage.deleteAsset()` per artifact public ID
 - **Prefix deletion**: `delete_resources_by_prefix()` with `resource_type: "raw"`, `type: "authenticated"`, pagination support
 - **Invalidation**: `invalidate: true` ensures CDN caches are cleared
 
 ### Security Measures
+
 - **Backend-only credentials**: `CLOUDINARY_API_SECRET` never exposed to browser; all uploads go through API
 - **Signed delivery URLs**: `type: "authenticated"` with `private_download_url()` + `expires_at`; URLs not stored long-term
 - **Content validation**: Server-side `assertDocumentBytes()` validates MIME type, extension, actual file signature (PDF %PDF-, DOCX zip+CTAs), size, and UTF-8 text
@@ -176,11 +188,12 @@
 - **No credential exposure**: `.env.example` contains placeholders only; `CLOUDINARY_API_SECRET` is never logged or printed
 
 ### Supported Types & Limits
+
 | Media Type | Extension | Cloudinary Resource Type | Free Plan Limit | Configurable Max |
-|---|---|---|---|---|
-| PDF | `.pdf` | `raw` | 10 MB raw files | Up to 20 MB |
-| DOCX | `.docx` | `raw` | 10 MB raw files | Up to 20 MB |
-| TXT | `.txt` | `raw` | 10 MB raw files | Up to 20 MB |
+| ---------- | --------- | ------------------------ | --------------- | ---------------- |
+| PDF        | `.pdf`    | `raw`                    | 10 MB raw files | Up to 20 MB      |
+| DOCX       | `.docx`   | `raw`                    | 10 MB raw files | Up to 20 MB      |
+| TXT        | `.txt`    | `raw`                    | 10 MB raw files | Up to 20 MB      |
 
 - Cloudinary Free plan: max 10 MB per raw file, 100 MB total video, 100 MB image
 - Cloudinary Plus: 20 MB raw files
@@ -190,6 +203,7 @@
 ## 4. Tests Status
 
 ### Unit Tests (Mock Cloudinary HTTP)
+
 Tests were updated to use the new Cloudinary storage adapter interface. Key test files:
 
 - **`apps/api/tests/adapters.test.ts`**: Updated config to Cloudinary env vars; `createPrivateObjectKey` now generates Cloudinary-style public IDs
@@ -199,12 +213,14 @@ Tests were updated to use the new Cloudinary storage adapter interface. Key test
 - **Worker tests** (`workflow-processor.test.ts`, `cleanup.test.ts`, `document-e2e.test.ts`, `performance.test.ts`, `approval.test.ts`): Updated storage mocks to Cloudinary interface
 
 ### Integration Test Status
+
 - **No real Cloudinary credentials** are present in environment or `.env`
 - **Mock Cloudinary HTTP** in unit tests provides functional proof of the adapter contract, but is not proof of live integration
 - **Real upload/deletion verification** requires configured Cloudinary credentials (not available in this environment)
 - Tests that require `OBJECT_STORAGE_ENDPOINT` have been updated to use Cloudinary config
 
 ### Test Results (partial)
+
 The typecheck revealed many errors from test config mismatches (old `OBJECT_STORAGE_ENDPOINT` vs new `CLOUDINARY_CLOUD_NAME`). These need test config updates. The core adapter logic and migration design are verified through code review and mock test updates.
 
 ## 5. Real Cloudinary Lifecycle Verification

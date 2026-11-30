@@ -27,6 +27,8 @@ const pendingStepId = "00000000-0000-4000-8000-000000000061";
 const completedStepId = "00000000-0000-4000-8000-000000000062";
 const pendingReportId = "00000000-0000-4000-8000-000000000071";
 const approvalId = "00000000-0000-4000-8000-000000000081";
+const supportAnalysisId = "00000000-0000-4000-8000-000000000091";
+const agentExecutionId = "00000000-0000-4000-8000-000000000092";
 
 const sensitiveDocumentText = "CONFIDENTIAL_BOARD_MEMO_RAW_TEXT";
 const sensitiveReportSummary = "CONFIDENTIAL_REPORT_SUMMARY_BODY";
@@ -92,7 +94,8 @@ interface ExecutionRow {
   workspaceId: string;
   workflowId: string;
   documentId: string | null;
-  status: "queued" | "running" | "waiting_approval" | "succeeded" | "failed" | "cancelled";
+  status:
+    "queued" | "running" | "waiting_approval" | "succeeded" | "failed" | "cancelled";
   createdAt: Date;
   finishedAt: Date | null;
   errorCode: string | null;
@@ -105,7 +108,8 @@ interface ExecutionStepRow {
   executionId: string;
   nodeId: string;
   actionType: string;
-  status: "pending" | "running" | "waiting_approval" | "succeeded" | "failed" | "skipped";
+  status:
+    "pending" | "running" | "waiting_approval" | "succeeded" | "failed" | "skipped";
   createdAt: Date;
 }
 
@@ -331,6 +335,23 @@ function createInMemoryDeletionHarness() {
     },
   ];
   const outboxEvents: OutboxEventRow[] = [];
+  const supportAnalyses = [
+    {
+      id: supportAnalysisId,
+      workspaceId,
+      agentExecutionId,
+      sources: [{ documentId }],
+      report: { findings: [sensitiveDocumentText] },
+      drafts: [{ content: sensitiveReportSummary }],
+    },
+  ];
+  const agentExecutions = [
+    {
+      id: agentExecutionId,
+      workspaceId,
+      tasks: [{ input: { excerpt: sensitiveDocumentText } }],
+    },
+  ];
 
   const matchesIn = (value: string | null, filter?: { in?: string[] }): boolean => {
     if (!filter?.in) return true;
@@ -345,31 +366,69 @@ function createInMemoryDeletionHarness() {
       async findFirst(args: { where: { id: string; ownerId: string } }) {
         return (
           workspaces.find(
-            (item) =>
-              item.id === args.where.id && item.ownerId === args.where.ownerId,
+            (item) => item.id === args.where.id && item.ownerId === args.where.ownerId,
           ) ?? null
         );
       },
     },
+    supportAnalysis: {
+      async findMany(args: {
+        where: { workspaceId: string; sources: { some: { documentId: string } } };
+      }) {
+        return supportAnalyses.filter(
+          (item) =>
+            item.workspaceId === args.where.workspaceId &&
+            item.sources.some(
+              (source) => source.documentId === args.where.sources.some.documentId,
+            ),
+        );
+      },
+      async deleteMany(args: { where: { workspaceId: string; id: { in: string[] } } }) {
+        let count = 0;
+        for (let index = supportAnalyses.length - 1; index >= 0; index -= 1) {
+          const item = supportAnalyses[index];
+          if (
+            item &&
+            item.workspaceId === args.where.workspaceId &&
+            args.where.id.in.includes(item.id)
+          ) {
+            supportAnalyses.splice(index, 1);
+            count += 1;
+          }
+        }
+        return { count };
+      },
+    },
+    agentExecution: {
+      async deleteMany(args: { where: { workspaceId: string; id: { in: string[] } } }) {
+        let count = 0;
+        for (let index = agentExecutions.length - 1; index >= 0; index -= 1) {
+          const item = agentExecutions[index];
+          if (
+            item &&
+            item.workspaceId === args.where.workspaceId &&
+            args.where.id.in.includes(item.id)
+          ) {
+            agentExecutions.splice(index, 1);
+            count += 1;
+          }
+        }
+        return { count };
+      },
+    },
     document: {
       async findMany(args: { where: { workspaceId: string } }) {
-        return documents.filter(
-          (item) => item.workspaceId === args.where.workspaceId,
-        );
+        return documents.filter((item) => item.workspaceId === args.where.workspaceId);
       },
       async findFirst(args: { where: { id: string; workspaceId: string } }) {
         return (
           documents.find(
             (item) =>
-              item.id === args.where.id &&
-              item.workspaceId === args.where.workspaceId,
+              item.id === args.where.id && item.workspaceId === args.where.workspaceId,
           ) ?? null
         );
       },
-      async update(args: {
-        where: { id: string };
-        data: Partial<DocumentRow>;
-      }) {
+      async update(args: { where: { id: string }; data: Partial<DocumentRow> }) {
         const target = documents.find((item) => item.id === args.where.id);
         if (!target) throw new Error("Document not found");
         Object.assign(target, args.data);
@@ -409,8 +468,7 @@ function createInMemoryDeletionHarness() {
         return (
           reports.find(
             (item) =>
-              item.id === args.where.id &&
-              item.workspaceId === args.where.workspaceId,
+              item.id === args.where.id && item.workspaceId === args.where.workspaceId,
           ) ?? null
         );
       },
@@ -478,9 +536,7 @@ function createInMemoryDeletionHarness() {
               const linked = pendingReports.find(
                 (pending) => pending.id === item.pendingReportId,
               );
-              return (
-                linked?.sourceDocumentId === clause.pendingReport.sourceDocumentId
-              );
+              return linked?.sourceDocumentId === clause.pendingReport.sourceDocumentId;
             }
             if (clause.targetReportId) {
               return clause.targetReportId.in.includes(item.targetReportId);
@@ -492,13 +548,11 @@ function createInMemoryDeletionHarness() {
       async findFirst(args: { where: { id: string; workspaceId: string } }) {
         const approval = approvals.find(
           (item) =>
-            item.id === args.where.id &&
-            item.workspaceId === args.where.workspaceId,
+            item.id === args.where.id && item.workspaceId === args.where.workspaceId,
         );
         if (!approval) return null;
         const pendingReport =
-          pendingReports.find((item) => item.id === approval.pendingReportId) ??
-          null;
+          pendingReports.find((item) => item.id === approval.pendingReportId) ?? null;
         return {
           ...approval,
           pendingReport: pendingReport
@@ -559,8 +613,7 @@ function createInMemoryDeletionHarness() {
       async findFirst(args: { where: { id: string; workspaceId: string } }) {
         const execution = executions.find(
           (item) =>
-            item.id === args.where.id &&
-            item.workspaceId === args.where.workspaceId,
+            item.id === args.where.id && item.workspaceId === args.where.workspaceId,
         );
         if (!execution) return null;
         const steps = executionSteps
@@ -661,9 +714,7 @@ function createInMemoryDeletionHarness() {
       },
     },
     executionEvent: {
-      async create(args: {
-        data: Omit<ExecutionEventRow, "id" | "createdAt">;
-      }) {
+      async create(args: { data: Omit<ExecutionEventRow, "id" | "createdAt"> }) {
         const created: ExecutionEventRow = {
           id: `00000000-0000-4000-8000-0000000002${executionEvents.length}`,
           workspaceId: args.data.workspaceId,
@@ -754,6 +805,8 @@ function createInMemoryDeletionHarness() {
     executions,
     executionArtifacts,
     outboxEvents,
+    supportAnalyses,
+    agentExecutions,
     sourceKey,
     textKey,
     artifactKeyOne,
@@ -786,6 +839,8 @@ describe("document deletion integration", () => {
     expect(harness.reports).toHaveLength(0);
     expect(harness.pendingReports).toHaveLength(0);
     expect(harness.approvals).toHaveLength(0);
+    expect(harness.supportAnalyses).toHaveLength(0);
+    expect(harness.agentExecutions).toHaveLength(0);
 
     // Document is in deleting state and cannot be re-completed.
     expect(harness.documents[0]?.status).toBe("deleting");
@@ -807,10 +862,7 @@ describe("document deletion integration", () => {
 
     // 2. Simulate the outbox cleanup worker removing S3 objects, artifacts, and purging the document.
     const context = { userId: ownerId, workspaceId };
-    const artifacts = await documentRepo.listArtifactsForDocument(
-      context,
-      documentId,
-    );
+    const artifacts = await documentRepo.listArtifactsForDocument(context, documentId);
     expect(artifacts.map((item) => item.publicId)).toEqual([
       harness.artifactKeyOne,
       harness.artifactKeyTwo,
@@ -856,9 +908,7 @@ describe("document deletion integration", () => {
     expect(cancelledDetail).not.toBeNull();
     expect(cancelledDetail?.steps[0]?.status).toBe("skipped");
     expect(cancelledDetail?.steps[0]?.attempts[0]?.status).toBe("failed");
-    expect(cancelledDetail?.steps[0]?.attempts[0]?.errorCode).toBe(
-      "DOCUMENT_REMOVED",
-    );
+    expect(cancelledDetail?.steps[0]?.attempts[0]?.errorCode).toBe("DOCUMENT_REMOVED");
     expect(cancelledDetail?.events).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

@@ -53,20 +53,18 @@ export function createSupportAnalysisRepository(client: PrismaClient) {
 
         const executionId = randomUUID();
         const analysisId = randomUUID();
-        const complaintSources = input.complaintDocumentIds.map((documentId) => ({
-          id: randomUUID(),
-          workspaceId: context.workspaceId,
-          analysisId,
-          documentId,
-          role: "complaint" as const,
-        }));
-        const faqSource = {
-          id: randomUUID(),
-          workspaceId: context.workspaceId,
-          analysisId,
-          documentId: input.faqDocumentId,
-          role: "faq" as const,
-        };
+        const sources = [
+          ...input.complaintDocumentIds.map((documentId) => ({
+            id: randomUUID(),
+            documentId,
+            role: "complaint" as const,
+          })),
+          {
+            id: randomUUID(),
+            documentId: input.faqDocumentId,
+            role: "faq" as const,
+          },
+        ];
         await transaction.agentExecution.create({
           data: {
             id: executionId,
@@ -83,7 +81,21 @@ export function createSupportAnalysisRepository(client: PrismaClient) {
             createdById: context.userId,
             agentExecutionId: executionId,
             goal: input.goal,
-            sources: { create: [...complaintSources, faqSource] },
+            sources: {
+              create: sources.map((source) => ({
+                id: source.id,
+                role: source.role,
+                workspace: { connect: { id: context.workspaceId } },
+                document: {
+                  connect: {
+                    workspaceId_id: {
+                      workspaceId: context.workspaceId,
+                      id: source.documentId,
+                    },
+                  },
+                },
+              })),
+            },
           },
         });
         await transaction.outboxEvent.create({

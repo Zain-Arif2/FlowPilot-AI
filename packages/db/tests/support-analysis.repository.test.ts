@@ -14,6 +14,20 @@ const complaintId = "00000000-0000-4000-8000-000000000031";
 const otherComplaintId = "00000000-0000-4000-8000-000000000032";
 const faqId = "00000000-0000-4000-8000-000000000033";
 
+type NestedSourceCreate = {
+  readonly id: string;
+  readonly role: "complaint" | "faq";
+  readonly workspace: { readonly connect: { readonly id: string } };
+  readonly document: {
+    readonly connect: {
+      readonly workspaceId_id: {
+        readonly workspaceId: string;
+        readonly id: string;
+      };
+    };
+  };
+};
+
 const request = SupportAnalysisCreateRequestSchema.parse({
   goal: "Resolve a support complaint using the FAQ.",
   complaintDocumentIds: [complaintId],
@@ -46,7 +60,16 @@ function createRepository(readyDocuments: readonly { id: string; workspaceId: st
       create: vi.fn(async () => ({ id: "00000000-0000-4000-8000-000000000041" })),
     },
     supportAnalysis: {
-      create: vi.fn(async () => ({ id: "00000000-0000-4000-8000-000000000042" })),
+      create: vi.fn(
+        async (args: {
+          readonly data: {
+            readonly sources: { readonly create: readonly NestedSourceCreate[] };
+          };
+        }) => {
+          void args;
+          return { id: "00000000-0000-4000-8000-000000000042" };
+        },
+      ),
       findFirst: vi.fn(async () => ({ id: "00000000-0000-4000-8000-000000000042" })),
     },
     outboxEvent: {
@@ -108,5 +131,44 @@ describe("support analysis source isolation", () => {
 
     expect(transaction.agentExecution.create).not.toHaveBeenCalled();
     expect(transaction.supportAnalysis.create).not.toHaveBeenCalled();
+  });
+
+  it("uses parent-scoped relation connects for nested complaint and FAQ sources", async () => {
+    const { repository, transaction } = createRepository([
+      { id: complaintId, workspaceId },
+      { id: faqId, workspaceId },
+    ]);
+
+    await withVerifiedWorkspaceMember({ userId, workspaceId }, () =>
+      repository.createQueued({ userId, workspaceId }, request),
+    );
+
+    const createCall = transaction.supportAnalysis.create.mock.calls[0]?.[0];
+    expect(createCall).toBeDefined();
+    const nestedSources = createCall?.data.sources.create;
+    expect(nestedSources).toHaveLength(2);
+    expect(nestedSources).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          role: "complaint",
+          workspace: { connect: { id: workspaceId } },
+          document: {
+            connect: { workspaceId_id: { workspaceId, id: complaintId } },
+          },
+        }),
+        expect.objectContaining({
+          role: "faq",
+          workspace: { connect: { id: workspaceId } },
+          document: {
+            connect: { workspaceId_id: { workspaceId, id: faqId } },
+          },
+        }),
+      ]),
+    );
+    for (const source of nestedSources ?? []) {
+      expect(source).not.toHaveProperty("workspaceId");
+      expect(source).not.toHaveProperty("analysisId");
+      expect(source).not.toHaveProperty("documentId");
+    }
   });
 });

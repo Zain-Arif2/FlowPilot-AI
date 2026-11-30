@@ -4,8 +4,8 @@
     "web": {
       "root": "apps/web",
       "framework": "nextjs",
-      "installCommand": "npm --prefix ../.. ci",
-      "buildCommand": "npm --prefix ../.. run build --workspace=@flowpilot/web"
+      "installCommand": "npx --yes pnpm@12.24.0 install --frozen-lockfile",
+      "buildCommand": "npx --yes pnpm@12.24.0 --filter @flowpilot/web run build"
     },
     "api": {
       "root": ".",

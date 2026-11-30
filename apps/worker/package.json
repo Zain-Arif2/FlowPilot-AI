@@ -10,8 +10,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@flowpilot/db": "0.1.0",
-    "@flowpilot/shared": "0.1.0",
+    "@flowpilot/db": "workspace:*",
+    "@flowpilot/shared": "workspace:*",
     "bullmq": "^5.61.0",
     "ioredis": "^5.8.2",
     "mammoth": "^1.13.0",

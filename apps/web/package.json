@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@flowpilot/shared": "0.1.0",
+    "@flowpilot/shared": "workspace:*",
     "@tailwindcss/postcss": "^4.3.5",
     "@xyflow/react": "^13.0.3",
     "class-variance-authority": "^0.7.1",

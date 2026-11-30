@@ -8,10 +8,11 @@ RUN apt-get update \
 
 COPY . .
 
-RUN npm ci \
-  && npm run db:generate \
-  && npm run build --workspace=@flowpilot/shared \
-  && npm run build --workspace=@flowpilot/worker \
-  && npm prune --omit=dev
+RUN corepack enable \
+  && pnpm install --frozen-lockfile \
+  && pnpm run db:generate \
+  && pnpm --filter @flowpilot/shared run build \
+  && pnpm --filter @flowpilot/worker run build \
+  && pnpm install --prod --frozen-lockfile
 
-CMD ["npm", "run", "start", "--workspace=@flowpilot/worker"]
+CMD ["pnpm", "--filter", "@flowpilot/worker", "run", "start"]

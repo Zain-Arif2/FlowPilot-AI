@@ -1,26 +1,23 @@
 {
   "name": "flowpilot-ai",
   "private": true,
+  "packageManager": "pnpm@12.24.0",
   "type": "module",
   "engines": {
     "node": ">=24 <25"
   },
-  "workspaces": [
-    "apps/*",
-    "packages/*"
-  ],
   "scripts": {
     "dev": "node scripts/dev.mjs",
-    "build": "npm run build --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "pnpm -r --if-present run build",
+    "typecheck": "pnpm -r --if-present run typecheck",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "node --env-file-if-exists=.env ./node_modules/vitest/vitest.mjs run",
     "test:integration": "node --env-file-if-exists=.env scripts/run-integration-tests.mjs",
-    "db:generate": "npm run db:generate --workspace=@flowpilot/db",
-    "db:migrate": "npm run db:migrate --workspace=@flowpilot/db",
-    "db:migrate:deploy": "npm run db:migrate:deploy --workspace=@flowpilot/db"
+    "db:generate": "pnpm --filter @flowpilot/db run db:generate",
+    "db:migrate": "pnpm --filter @flowpilot/db run db:migrate",
+    "db:migrate:deploy": "pnpm --filter @flowpilot/db run db:migrate:deploy"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",

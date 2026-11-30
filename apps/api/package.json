@@ -10,8 +10,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@flowpilot/db": "0.1.0",
-    "@flowpilot/shared": "0.1.0",
+    "@flowpilot/db": "workspace:*",
+    "@flowpilot/shared": "workspace:*",
     "argon2": "^0.45.2",
     "cookie": "^1.0.2",
     "express": "^5.1.0",

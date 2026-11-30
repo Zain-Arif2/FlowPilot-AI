@@ -5,7 +5,9 @@
 **/.env.*
 node_modules
 **/node_modules
+**/.pnpm-store
 **/dist
 **/.next
 coverage
 *.log
+pnpm-debug.log*

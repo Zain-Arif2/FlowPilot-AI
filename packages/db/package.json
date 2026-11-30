@@ -16,7 +16,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@flowpilot/shared": "0.1.0",
+    "@flowpilot/shared": "workspace:*",
     "@prisma/client": "^6.19.0"
   },
   "devDependencies": {

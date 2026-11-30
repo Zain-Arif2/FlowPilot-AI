@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
 
 const workspaces = ["@flowpilot/web", "@flowpilot/api", "@flowpilot/worker"];
-const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
+const pnpmCommand = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const children = workspaces.map((workspace) =>
-  spawn(npmCommand, ["run", "dev", `--workspace=${workspace}`], {
+  spawn(pnpmCommand, ["--filter", workspace, "run", "dev"], {
     env: process.env,
     shell: process.platform === "win32",
     stdio: "inherit",

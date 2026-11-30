@@ -1,0 +1,14 @@
+packages:
+  - apps/*
+  - packages/*
+
+strictDepBuilds: true
+allowBuilds:
+  "@prisma/client": false
+  "@prisma/engines": true
+  argon2: true
+  core-js: false
+  esbuild: true
+  fsevents: false
+  msgpackr-extract: false
+  prisma: false

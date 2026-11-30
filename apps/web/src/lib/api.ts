@@ -8,6 +8,7 @@ interface JsonRequestOptions {
   readonly method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   readonly body?: unknown;
   readonly headers?: Readonly<Record<string, string>>;
+  readonly signal?: AbortSignal;
 }
 
 export class ApiRequestError extends Error {
@@ -73,6 +74,7 @@ async function performFetch(
     ...(options.body === undefined && options.headers
       ? { headers: options.headers }
       : {}),
+    ...(options.signal ? { signal: options.signal } : {}),
   };
 
   const response = await fetch(`/api/v1${path}`, init);

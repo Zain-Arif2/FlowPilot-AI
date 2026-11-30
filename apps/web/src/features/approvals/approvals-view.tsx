@@ -9,14 +9,7 @@ import {
   type ReportDto,
   type Workspace,
 } from "@flowpilot/shared";
-import {
-  Check,
-  CheckSquare,
-  FileDiff,
-  RefreshCw,
-  ShieldAlert,
-  X,
-} from "lucide-react";
+import { Check, CheckSquare, FileDiff, RefreshCw, ShieldAlert, X } from "lucide-react";
 import { ApiRequestError, apiRequest, getErrorMessage } from "../../lib/api.js";
 import { formatRelativeDate } from "../../lib/utils.js";
 import { Badge } from "../../components/ui/badge.js";
@@ -50,8 +43,7 @@ export function ApprovalsView({
   onReload,
 }: ApprovalsViewProps) {
   const { notify } = useToast();
-  const [selectedDetail, setSelectedDetail] =
-    useState<ApprovalDetailDto | null>(null);
+  const [selectedDetail, setSelectedDetail] = useState<ApprovalDetailDto | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [deciding, setDeciding] = useState(false);
   const [confirmRejectOpen, setConfirmRejectOpen] = useState(false);
@@ -89,8 +81,7 @@ export function ApprovalsView({
       );
       notify({
         tone: decision === "approved" ? "success" : "warning",
-        title:
-          decision === "approved" ? "Approval recorded" : "Approval rejected",
+        title: decision === "approved" ? "Approval recorded" : "Approval rejected",
         description:
           decision === "approved"
             ? "The report replacement is committed and the workflow will continue."
@@ -131,6 +122,9 @@ export function ApprovalsView({
     <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
+          <h2 className="text-xl font-semibold text-[#18181f]">
+            Review report approvals
+          </h2>
           <p className="text-sm text-[#686876]">
             Review and approve pending report replacements before they overwrite
             existing workspace reports.
@@ -299,9 +293,7 @@ export function ApprovalsView({
                       </p>
                       {selectedDetail.proposedContent.summary ? (
                         <div>
-                          <p className="text-xs font-medium text-[#686876]">
-                            Summary
-                          </p>
+                          <p className="text-xs font-medium text-[#686876]">Summary</p>
                           <p className="mt-1 leading-relaxed text-[#18181f]">
                             {selectedDetail.proposedContent.summary}
                           </p>
@@ -310,9 +302,7 @@ export function ApprovalsView({
                       {selectedDetail.proposedContent.dates &&
                       selectedDetail.proposedContent.dates.length > 0 ? (
                         <div>
-                          <p className="text-xs font-medium text-[#686876]">
-                            Dates
-                          </p>
+                          <p className="text-xs font-medium text-[#686876]">Dates</p>
                           <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-[#2e2d38]">
                             {selectedDetail.proposedContent.dates.map(
                               (dateItem, idx) => (
@@ -384,4 +374,3 @@ export function ApprovalsView({
     </div>
   );
 }
-

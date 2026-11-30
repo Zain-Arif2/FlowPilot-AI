@@ -9,14 +9,7 @@ import {
   type WorkflowDto,
   type Workspace,
 } from "@flowpilot/shared";
-import {
-  ArrowLeft,
-  Clock,
-  History,
-  Info,
-  RefreshCw,
-  RotateCcw,
-} from "lucide-react";
+import { ArrowLeft, Clock, History, Info, RefreshCw, RotateCcw } from "lucide-react";
 import { apiRequest, getErrorMessage } from "../../lib/api.js";
 import { formatRelativeDate } from "../../lib/utils.js";
 import { Badge } from "../../components/ui/badge.js";
@@ -75,8 +68,7 @@ export function ExecutionsView({
 }: ExecutionsViewProps) {
   const { notify } = useToast();
   const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [selectedDetail, setSelectedDetail] =
-    useState<ExecutionDetailDto | null>(null);
+  const [selectedDetail, setSelectedDetail] = useState<ExecutionDetailDto | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [busyStep, setBusyStep] = useState<string | null>(null);
   const pollInFlightRef = useRef(false);
@@ -164,9 +156,7 @@ export function ExecutionsView({
   }
 
   function workflowNameFor(workflowId: string): string {
-    return (
-      workflows.find((item) => item.id === workflowId)?.name ?? "Workflow run"
-    );
+    return workflows.find((item) => item.id === workflowId)?.name ?? "Workflow run";
   }
 
   const filteredExecutions =
@@ -220,8 +210,8 @@ export function ExecutionsView({
                 <StatusBadge status={selectedDetail.status} />
               </div>
               <CardDescription className="mt-1">
-                Run ID: <code className="text-xs">{selectedDetail.id}</code> ·
-                Started {formatRelativeDate(selectedDetail.createdAt)}
+                Run ID: <code className="text-xs">{selectedDetail.id}</code> · Started{" "}
+                {formatRelativeDate(selectedDetail.createdAt)}
               </CardDescription>
             </div>
             {selectedDetail.errorCode ? (
@@ -298,9 +288,7 @@ export function ExecutionsView({
                           onClick={() => void retryStep(step.stepId)}
                         >
                           <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                          {busyStep === step.stepId
-                            ? "Queueing..."
-                            : "Retry safely"}
+                          {busyStep === step.stepId ? "Queueing..." : "Retry safely"}
                         </Button>
                       ) : null}
                     </li>
@@ -310,11 +298,14 @@ export function ExecutionsView({
             )}
 
             <div className="flex items-start gap-2 rounded-lg border border-[#e6e6ee] bg-[#f8f8fa] px-3.5 py-2.5 text-xs text-[#686876]">
-              <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#6d4aff]" aria-hidden="true" />
+              <Info
+                className="mt-0.5 h-4 w-4 shrink-0 text-[#6d4aff]"
+                aria-hidden="true"
+              />
               <span>
-                Safe retry is available only for transient failures on repeatable
-                steps (extract, analyze, condition). Report creation and
-                replacement steps are never automatically retried.
+                Safe retry is available only for transient failures on repeatable steps
+                (extract, analyze, condition). Report creation and replacement steps are
+                never automatically retried.
               </span>
             </div>
           </CardContent>
@@ -346,9 +337,7 @@ export function ExecutionsView({
                         <Badge variant="outline">{event.stepId}</Badge>
                       ) : null}
                       {event.details.errorCode ? (
-                        <Badge variant="destructive">
-                          {event.details.errorCode}
-                        </Badge>
+                        <Badge variant="destructive">{event.details.errorCode}</Badge>
                       ) : null}
                     </div>
                     <time
@@ -371,13 +360,24 @@ export function ExecutionsView({
   // Workflow History Screen
   return (
     <div className="mx-auto max-w-6xl space-y-5">
+      <header>
+        <h2 className="text-xl font-semibold text-[#18181f]">Workflow history</h2>
+        <p className="mt-1 text-sm text-[#686876]">
+          Filter recent runs by status, then open a run to inspect its details.
+        </p>
+      </header>
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <div className="flex flex-wrap gap-1.5">
+        <div
+          className="flex flex-wrap gap-1.5"
+          role="group"
+          aria-label="Filter workflow history"
+        >
           {STATUS_FILTERS.map((filter) => (
             <button
               key={filter.id}
               type="button"
               onClick={() => setStatusFilter(filter.id)}
+              aria-pressed={statusFilter === filter.id}
               className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
                 statusFilter === filter.id
                   ? "bg-[#6d4aff] text-white"
@@ -432,10 +432,7 @@ export function ExecutionsView({
               </thead>
               <tbody className="divide-y divide-[#efeff4]">
                 {filteredExecutions.map((exec) => (
-                  <tr
-                    key={exec.id}
-                    className="transition-colors hover:bg-[#fafafe]"
-                  >
+                  <tr key={exec.id} className="transition-colors hover:bg-[#fafafe]">
                     <td className="px-5 py-3.5 font-medium text-[#18181f]">
                       {workflowNameFor(exec.workflowId)}
                     </td>
@@ -485,9 +482,7 @@ export function ExecutionsView({
                   <StatusBadge status={exec.status} />
                 </div>
                 {exec.errorCode ? (
-                  <p className="text-xs text-rose-600">
-                    Error: {exec.errorCode}
-                  </p>
+                  <p className="text-xs text-rose-600">Error: {exec.errorCode}</p>
                 ) : null}
                 <div className="flex justify-end">
                   <Button
@@ -506,4 +501,3 @@ export function ExecutionsView({
     </div>
   );
 }
-

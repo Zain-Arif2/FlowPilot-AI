@@ -133,9 +133,7 @@ function createTestApp(role: WorkspaceMemberRole = "admin") {
         return userId === user.id && requestedWorkspaceId === workspaceId;
       },
       async roleFor(userId: string, requestedWorkspaceId: string) {
-        return userId === user.id && requestedWorkspaceId === workspaceId
-          ? role
-          : null;
+        return userId === user.id && requestedWorkspaceId === workspaceId ? role : null;
       },
     },
     supportAnalyses: {
@@ -190,6 +188,21 @@ describe("support analysis API contracts", () => {
       .post(`/api/v1/workspaces/${workspaceId}/analyses`)
       .set(auth)
       .send({ goal: " ", complaintDocumentIds: [], faqDocumentId: "nope" });
+
+    expect(response.status).toBe(422);
+    expect(analyses.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects using the FAQ as a complaint before reaching the service", async () => {
+    const { app, analyses, auth } = createTestApp();
+    const response = await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/analyses`)
+      .set(auth)
+      .send({
+        goal: "Resolve the billing complaint using the FAQ.",
+        complaintDocumentIds: [faqId],
+        faqDocumentId: faqId,
+      });
 
     expect(response.status).toBe(422);
     expect(analyses.create).not.toHaveBeenCalled();

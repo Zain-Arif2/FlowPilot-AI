@@ -22,7 +22,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { apiRequest, getErrorMessage } from "../../lib/api.js";
-import { formatRelativeDate } from "../../lib/utils.js";
+import { formatRelativeDate, getUserDisplayName } from "../../lib/utils.js";
 import { Button } from "../../components/ui/button.js";
 import {
   Card,
@@ -75,11 +75,9 @@ export function DashboardView({
   const succeededCount = executions.filter(
     (item) => item.status === "succeeded",
   ).length;
-  const failedCount = executions.filter(
-    (item) => item.status === "failed",
-  ).length;
+  const failedCount = executions.filter((item) => item.status === "failed").length;
 
-  const displayName = user.email.split("@")[0] ?? "there";
+  const displayName = getUserDisplayName(user);
 
   async function handleGenerate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -138,8 +136,8 @@ export function DashboardView({
             Good to see you, {displayName}
           </h2>
           <p className="text-sm text-[#686876]">
-            Build visual AI workflows, process documents, and review approvals in
-            one place.
+            Build visual AI workflows, process documents, and review approvals in one
+            place.
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2.5">
@@ -164,8 +162,8 @@ export function DashboardView({
             <CardTitle>Generate a workflow with AI</CardTitle>
           </div>
           <CardDescription>
-            Describe your document automation goal in plain English. FlowPilot AI
-            will create a validated workflow graph you can inspect and edit.
+            Describe your document automation goal in plain English. FlowPilot AI will
+            create a validated workflow graph you can inspect and edit.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -193,9 +191,7 @@ export function DashboardView({
                   <Select
                     id="dashboard-doc-select"
                     value={selectedDocId}
-                    onChange={(event) =>
-                      setSelectedDocId(event.currentTarget.value)
-                    }
+                    onChange={(event) => setSelectedDocId(event.currentTarget.value)}
                   >
                     <option value="">No specific document</option>
                     {readyDocuments.map((doc) => (
@@ -235,10 +231,7 @@ export function DashboardView({
           ))}
         </div>
       ) : (
-        <section
-          aria-label="Workspace metrics"
-          className="grid gap-4 sm:grid-cols-3"
-        >
+        <section aria-label="Workspace metrics" className="grid gap-4 sm:grid-cols-3">
           <Card className="p-5 transition-shadow hover:shadow-sm">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-[#686876]">
@@ -251,9 +244,7 @@ export function DashboardView({
             <p className="mt-2 text-2xl font-semibold tracking-tight text-[#18181f]">
               {workflows.length}
             </p>
-            <p className="mt-1 text-xs text-[#7b7a89]">
-              Saved in {workspace.name}
-            </p>
+            <p className="mt-1 text-xs text-[#7b7a89]">Saved in {workspace.name}</p>
           </Card>
 
           <Card className="p-5 transition-shadow hover:shadow-sm">
@@ -268,9 +259,7 @@ export function DashboardView({
             <p className="mt-2 text-2xl font-semibold tracking-tight text-[#18181f]">
               {succeededCount}
             </p>
-            <p className="mt-1 text-xs text-[#7b7a89]">
-              Completed without errors
-            </p>
+            <p className="mt-1 text-xs text-[#7b7a89]">Completed without errors</p>
           </Card>
 
           <Card className="p-5 transition-shadow hover:shadow-sm">
@@ -301,11 +290,7 @@ export function DashboardView({
               <CardTitle>Recent workflows</CardTitle>
               <CardDescription>Jump back into your saved graphs</CardDescription>
             </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => onNavigate("builder")}
-            >
+            <Button variant="ghost" size="sm" onClick={() => onNavigate("builder")}>
               Open builder
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
@@ -438,4 +423,3 @@ export function DashboardView({
     </div>
   );
 }
-

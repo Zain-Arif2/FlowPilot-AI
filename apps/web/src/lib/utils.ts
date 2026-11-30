@@ -1,8 +1,17 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
+import type { User } from "@flowpilot/shared";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
+}
+
+export function getUserDisplayName(
+  user: Pick<User, "firstName" | "lastName" | "email">,
+): string {
+  return user.firstName && user.lastName
+    ? `${user.firstName} ${user.lastName}`
+    : user.email;
 }
 
 export function formatBytes(bytes: number): string {
@@ -22,4 +31,3 @@ export function formatRelativeDate(isoDate: string): string {
     minute: "2-digit",
   });
 }
-

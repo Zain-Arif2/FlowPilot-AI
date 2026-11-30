@@ -231,9 +231,9 @@ export function AuthPanel({
               <p className="text-[11px] font-semibold uppercase tracking-widest text-[#6d4aff]">
                 {mode === "login" ? "Sign in" : "Get started"}
               </p>
-              <h2 className="mt-1.5 text-2xl font-semibold tracking-tight text-[#18181f]">
+              <h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-[#18181f]">
                 {mode === "login" ? "Welcome back" : "Create your account"}
-              </h2>
+              </h1>
               <p className="mt-1.5 text-sm text-[#5e5d6e]">
                 {mode === "login"
                   ? "Sign in to access your private workspaces and workflows."

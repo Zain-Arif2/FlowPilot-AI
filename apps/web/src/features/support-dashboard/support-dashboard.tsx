@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ReplyDraftSchema,
   SupportAnalysisCreateRequestSchema,
@@ -11,7 +11,7 @@ import {
   type SupportAnalysisDto,
   type Workspace,
 } from "@flowpilot/shared";
-import { AlertCircle, ArrowLeft, ArrowRight, Plus } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, LoaderCircle, Plus } from "lucide-react";
 import { apiRequest, getErrorMessage } from "../../lib/api.js";
 import { Button } from "../../components/ui/button.js";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card.js";
@@ -21,6 +21,9 @@ import { SAMPLE_COMPLAINT, SAMPLE_FAQ } from "./sample-data.js";
 
 type Screen = "home" | "wizard";
 type Step = 1 | 2 | 3;
+type UploadRole = "complaint" | "faq";
+
+const ANALYSIS_START_TIMEOUT_MS = 30_000;
 
 interface SupportDashboardProps {
   readonly workspace: Workspace;
@@ -63,10 +66,23 @@ export function SupportDashboard({
   const [faqId, setFaqId] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [startingAnalysis, setStartingAnalysis] = useState(false);
+  const [checkingStartStatus, setCheckingStartStatus] = useState(false);
+  const [analysisStartFailed, setAnalysisStartFailed] = useState(false);
+  const [analysisStartTimedOut, setAnalysisStartTimedOut] = useState(false);
+  const [uploadingRole, setUploadingRole] = useState<UploadRole | null>(null);
+  const [uploadingFileName, setUploadingFileName] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [draftIndex, setDraftIndex] = useState(0);
   const [draftContent, setDraftContent] = useState("");
+  const analysisAttemptRef = useRef<{
+    readonly startedAt: number;
+    readonly existingIds: ReadonlySet<string>;
+    readonly goal: string;
+    readonly complaintIds: readonly string[];
+    readonly faqId: string;
+  } | null>(null);
 
   const workspacePath = `/workspaces/${encodeURIComponent(workspace.id)}`;
   const readyDocuments = useMemo(
@@ -87,6 +103,18 @@ export function SupportDashboard({
       current ? (list.find((analysis) => analysis.id === current.id) ?? current) : null,
     );
   }, [workspacePath]);
+
+  async function retryLoadingAnalyses() {
+    setLoading(true);
+    setError("");
+    try {
+      await reloadAnalyses();
+    } catch (cause) {
+      setError(getErrorMessage(cause));
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -155,6 +183,8 @@ export function SupportDashboard({
   async function uploadSource(file: File | undefined, role: "complaint" | "faq") {
     if (!file) return;
     setBusy(true);
+    setUploadingRole(role);
+    setUploadingFileName(file.name);
     setError("");
     setNotice("");
     try {
@@ -169,6 +199,8 @@ export function SupportDashboard({
     } catch (cause) {
       setError(getErrorMessage(cause));
     } finally {
+      setUploadingRole(null);
+      setUploadingFileName("");
       setBusy(false);
     }
   }
@@ -178,10 +210,14 @@ export function SupportDashboard({
     setError("");
     setNotice("");
     try {
+      setUploadingRole("complaint");
+      setUploadingFileName("sample-complaint.txt");
       const complaint = await uploadWorkspaceDocument(
         workspace.id,
         new File([SAMPLE_COMPLAINT], "sample-complaint.txt", { type: "text/plain" }),
       );
+      setUploadingRole("faq");
+      setUploadingFileName("sample-faq.txt");
       const faq = await uploadWorkspaceDocument(
         workspace.id,
         new File([SAMPLE_FAQ], "sample-faq.txt", { type: "text/plain" }),
@@ -196,31 +232,111 @@ export function SupportDashboard({
     } catch (cause) {
       setError(getErrorMessage(cause));
     } finally {
+      setUploadingRole(null);
+      setUploadingFileName("");
       setBusy(false);
     }
   }
 
   async function createAnalysis() {
     setBusy(true);
+    setStartingAnalysis(true);
+    setAnalysisStartFailed(false);
+    setAnalysisStartTimedOut(false);
     setError("");
+    const controller = new AbortController();
+    const timeout = window.setTimeout(
+      () => controller.abort(),
+      ANALYSIS_START_TIMEOUT_MS,
+    );
     try {
       const input = SupportAnalysisCreateRequestSchema.parse({
         goal,
         complaintDocumentIds: complaintIds,
         faqDocumentId: faqId,
       });
+      analysisAttemptRef.current = {
+        startedAt: Date.now(),
+        existingIds: new Set(analyses.map((analysis) => analysis.id)),
+        goal: input.goal,
+        complaintIds: input.complaintDocumentIds,
+        faqId: input.faqDocumentId,
+      };
       const created = await apiRequest(
         `${workspacePath}/analyses`,
         SupportAnalysisSchema,
-        { method: "POST", body: input },
+        { method: "POST", body: input, signal: controller.signal },
       );
       setActiveAnalysis(created);
       setAnalyses((current) => [created, ...current]);
       setStep(2);
-      await reloadAnalyses();
+      try {
+        await reloadAnalyses();
+      } catch (cause) {
+        setError(
+          `Analysis started, but its latest status could not be refreshed. ${getErrorMessage(cause)}`,
+        );
+      }
+    } catch (cause) {
+      setAnalysisStartFailed(true);
+      setAnalysisStartTimedOut(controller.signal.aborted);
+      setError(
+        controller.signal.aborted
+          ? "Starting the analysis took too long. Your goal and file selections are still here. Check History before starting another attempt."
+          : `We couldn't start the analysis. Your files and goal are still here. ${getErrorMessage(cause)}`,
+      );
+    } finally {
+      window.clearTimeout(timeout);
+      setStartingAnalysis(false);
+      setBusy(false);
+    }
+  }
+
+  async function checkTimedOutAnalysis() {
+    const attempt = analysisAttemptRef.current;
+    if (!attempt) {
+      setError(
+        "Could not verify the timed-out request. Reload History before trying again.",
+      );
+      return;
+    }
+    setBusy(true);
+    setCheckingStartStatus(true);
+    setError("");
+    try {
+      const current = await apiRequest(
+        `${workspacePath}/analyses`,
+        SupportAnalysisListSchema,
+      );
+      setAnalyses(current);
+      const matchingAnalysis = current.find((analysis) => {
+        const sameComplaints =
+          analysis.complaintDocumentIds.length === attempt.complaintIds.length &&
+          attempt.complaintIds.every((id) =>
+            analysis.complaintDocumentIds.includes(id),
+          );
+        return (
+          !attempt.existingIds.has(analysis.id) &&
+          analysis.goal === attempt.goal &&
+          analysis.faqDocumentId === attempt.faqId &&
+          Date.parse(analysis.createdAt) >= attempt.startedAt - 60_000 &&
+          sameComplaints
+        );
+      });
+      if (matchingAnalysis) {
+        setActiveAnalysis(matchingAnalysis);
+        setStep(isActive(matchingAnalysis) ? 2 : 3);
+        setAnalysisStartFailed(false);
+        setAnalysisStartTimedOut(false);
+      } else {
+        setError(
+          "No matching analysis is visible yet. The original request may still be processing; check History again before retrying.",
+        );
+      }
     } catch (cause) {
       setError(getErrorMessage(cause));
     } finally {
+      setCheckingStartStatus(false);
       setBusy(false);
     }
   }
@@ -333,7 +449,7 @@ export function SupportDashboard({
             </CardHeader>
             {canPrepare ? (
               <CardContent className="flex flex-wrap gap-3">
-                <Button size="lg" onClick={startNewAnalysis}>
+                <Button size="lg" disabled={busy} onClick={startNewAnalysis}>
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   New Analysis
                 </Button>
@@ -383,10 +499,23 @@ export function SupportDashboard({
           <h2 id="recent-analyses" className="mb-3 text-lg font-semibold">
             {historyOnly ? "All analyses" : "Recent analyses"}
           </h2>
-          {error ? <ErrorMessage message={error} /> : null}
+          {error ? (
+            <div className="space-y-2">
+              <ErrorMessage message={error} />
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void retryLoadingAnalyses()}
+              >
+                Retry loading analyses
+              </Button>
+            </div>
+          ) : null}
           {displayed.length === 0 ? (
             <Card className="p-6 text-sm text-[#686876]">
-              No analyses yet. Start one when you are ready.
+              {canPrepare
+                ? "No analyses yet. Start one when you are ready."
+                : "No analyses yet. Ask an Admin or Member to prepare one."}
             </Card>
           ) : (
             <div className="space-y-3">
@@ -449,56 +578,107 @@ export function SupportDashboard({
       {step === 1 ? (
         <Card>
           <CardContent className="space-y-5 p-5 sm:p-6">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <DocumentPicker
-                title="Complaint files"
-                documents={readyDocuments}
-                selectedIds={complaintIds}
-                multiple
-                onChange={setComplaintIds}
-                onUpload={(file) => void uploadSource(file, "complaint")}
-                disabled={busy}
-              />
-              <DocumentPicker
-                title="FAQ"
-                documents={readyDocuments}
-                selectedIds={faqId ? [faqId] : []}
-                onChange={(ids) => setFaqId(ids[0] ?? "")}
-                onUpload={(file) => void uploadSource(file, "faq")}
-                disabled={busy}
-              />
-            </div>
-            <div className="space-y-2">
-              <label htmlFor="support-goal" className="text-sm font-medium">
-                What would you like help with?
-              </label>
-              <textarea
-                id="support-goal"
-                rows={3}
-                maxLength={4_000}
-                value={goal}
-                onChange={(event) => setGoal(event.currentTarget.value)}
-                placeholder="For example: respond to billing complaints using our FAQ."
-                className="w-full rounded-lg border border-[#d9d8e2] bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6d4aff]/40"
-              />
-            </div>
-            <Button
-              size="lg"
-              disabled={
-                busy ||
-                complaintIds.length === 0 ||
-                !faqId ||
-                !goal.trim() ||
-                !complaintIds.every((id) =>
-                  readyDocuments.some((doc) => doc.id === id),
-                ) ||
-                !readyDocuments.some((doc) => doc.id === faqId)
-              }
-              onClick={() => void createAnalysis()}
-            >
-              {busy ? "Starting analysis..." : "Review progress"}
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Button>
+            <fieldset disabled={busy} className="min-w-0 space-y-5">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <DocumentPicker
+                  title="Complaint files"
+                  documents={readyDocuments.filter((document) => document.id !== faqId)}
+                  selectedIds={complaintIds}
+                  multiple
+                  uploading={uploadingRole === "complaint"}
+                  uploadingFileName={uploadingFileName}
+                  onChange={setComplaintIds}
+                  onUpload={(file) => void uploadSource(file, "complaint")}
+                  disabled={busy}
+                />
+                <DocumentPicker
+                  title="FAQ"
+                  documents={readyDocuments.filter(
+                    (document) => !complaintIds.includes(document.id),
+                  )}
+                  selectedIds={faqId ? [faqId] : []}
+                  uploading={uploadingRole === "faq"}
+                  uploadingFileName={uploadingFileName}
+                  onChange={(ids) => setFaqId(ids[0] ?? "")}
+                  onUpload={(file) => void uploadSource(file, "faq")}
+                  disabled={busy}
+                />
+              </div>
+              <div className="space-y-2">
+                <label htmlFor="support-goal" className="text-sm font-medium">
+                  What would you like help with?
+                </label>
+                <textarea
+                  id="support-goal"
+                  rows={3}
+                  maxLength={4_000}
+                  value={goal}
+                  disabled={busy}
+                  onChange={(event) => setGoal(event.currentTarget.value)}
+                  placeholder="For example: respond to billing complaints using our FAQ."
+                  aria-describedby={
+                    startingAnalysis || checkingStartStatus
+                      ? "analysis-start-status"
+                      : undefined
+                  }
+                  className="w-full rounded-lg border border-[#d9d8e2] bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6d4aff]/40 disabled:bg-[#f8f8fa] disabled:text-[#545363]"
+                />
+                {startingAnalysis || checkingStartStatus ? (
+                  <p
+                    id="analysis-start-status"
+                    role="status"
+                    className="flex items-center gap-2 text-sm text-[#5e5d6e]"
+                  >
+                    <LoaderCircle
+                      className="h-4 w-4 animate-spin text-[#6d4aff]"
+                      aria-hidden="true"
+                    />
+                    {startingAnalysis
+                      ? "Starting analysis. Your goal and selected files are saved here."
+                      : "Checking History for your analysis."}
+                  </p>
+                ) : null}
+              </div>
+              <Button
+                size="lg"
+                disabled={
+                  busy ||
+                  complaintIds.length === 0 ||
+                  !faqId ||
+                  !goal.trim() ||
+                  !complaintIds.every((id) =>
+                    readyDocuments.some((doc) => doc.id === id),
+                  ) ||
+                  !readyDocuments.some((doc) => doc.id === faqId)
+                }
+                onClick={() =>
+                  void (analysisStartTimedOut
+                    ? checkTimedOutAnalysis()
+                    : createAnalysis())
+                }
+              >
+                {startingAnalysis ? (
+                  <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : checkingStartStatus ? (
+                  <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : uploadingRole ? (
+                  <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                )}
+                {startingAnalysis
+                  ? "Starting analysis..."
+                  : checkingStartStatus
+                    ? "Checking History..."
+                    : uploadingRole
+                      ? "Uploading files..."
+                      : analysisStartTimedOut
+                        ? "Check History"
+                        : analysisStartFailed
+                          ? "Retry analysis"
+                          : "Review progress"}
+              </Button>
+            </fieldset>
           </CardContent>
         </Card>
       ) : null}
@@ -507,7 +687,14 @@ export function SupportDashboard({
         <Card>
           <CardHeader>
             <CardTitle>{statusLabel(activeAnalysis.status)}</CardTitle>
-            <p className="text-sm text-[#686876]">{activeAnalysis.goal}</p>
+            <div className="rounded-lg border border-[#e6e6ee] bg-[#fafafe] p-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#686876]">
+                Analysis goal
+              </p>
+              <p className="mt-1 whitespace-pre-wrap text-sm text-[#18181f]">
+                {activeAnalysis.goal}
+              </p>
+            </div>
           </CardHeader>
           <CardContent className="space-y-4">
             <ol aria-label="Analysis progress" className="space-y-3">
@@ -655,7 +842,10 @@ export function SupportDashboard({
                       >
                         Reject
                       </Button>
-                      <Button disabled={busy} onClick={() => void saveDraft("approved")}>
+                      <Button
+                        disabled={busy}
+                        onClick={() => void saveDraft("approved")}
+                      >
                         {busy
                           ? "Saving..."
                           : canPrepare
@@ -699,6 +889,8 @@ function DocumentPicker({
   documents,
   selectedIds,
   multiple = false,
+  uploading,
+  uploadingFileName,
   onChange,
   onUpload,
   disabled,
@@ -707,60 +899,98 @@ function DocumentPicker({
   readonly documents: readonly DocumentDto[];
   readonly selectedIds: readonly string[];
   readonly multiple?: boolean;
+  readonly uploading: boolean;
+  readonly uploadingFileName: string;
   readonly onChange: (ids: string[]) => void;
   readonly onUpload: (file: File | undefined) => void;
   readonly disabled: boolean;
 }) {
   const inputId = title === "FAQ" ? "faq-upload" : "complaint-upload";
+  const inputRef = useRef<HTMLInputElement>(null);
   return (
-    <div className="space-y-2 rounded-lg border border-[#e6e6ee] p-3">
-      <label htmlFor={`${inputId}-select`} className="text-sm font-medium">
-        {title}
-      </label>
-      <select
-        id={`${inputId}-select`}
-        multiple={multiple}
-        value={multiple ? selectedIds : (selectedIds[0] ?? "")}
-        onChange={(event) =>
-          onChange(
-            multiple
-              ? Array.from(
-                  event.currentTarget.selectedOptions,
-                  (option) => option.value,
-                )
-              : [event.currentTarget.value].filter(Boolean),
-          )
-        }
-        className="min-h-10 w-full rounded-md border border-[#d9d8e2] bg-white px-2 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6d4aff]/40"
-      >
-        {!multiple ? <option value="">Choose a ready FAQ</option> : null}
+    <fieldset className="min-w-0 space-y-2 rounded-lg border border-[#e6e6ee] p-3">
+      <legend className="px-1 text-sm font-medium">{title}</legend>
+      <ul className="max-h-44 space-y-1 overflow-y-auto">
         {documents.map((document) => (
-          <option key={document.id} value={document.id}>
-            {document.filename}
-          </option>
+          <li key={document.id}>
+            <label className="flex min-h-10 cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-[#f7f6fb] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[#6d4aff]">
+              <input
+                type={multiple ? "checkbox" : "radio"}
+                name={multiple ? `${inputId}-files` : inputId}
+                checked={selectedIds.includes(document.id)}
+                disabled={disabled}
+                onChange={(event) => {
+                  if (!multiple) {
+                    onChange([document.id]);
+                    return;
+                  }
+                  onChange(
+                    event.currentTarget.checked
+                      ? [...selectedIds, document.id]
+                      : selectedIds.filter((id) => id !== document.id),
+                  );
+                }}
+                className="h-4 w-4 shrink-0 accent-[#6d4aff]"
+              />
+              <span className="min-w-0 flex-1 truncate">{document.filename}</span>
+              {selectedIds.includes(document.id) ? (
+                <span className="shrink-0 rounded-full bg-[#f2effc] px-2 py-0.5 text-[11px] font-medium text-[#5b3be0]">
+                  Selected
+                </span>
+              ) : null}
+            </label>
+          </li>
         ))}
-      </select>
+      </ul>
       {documents.length === 0 ? (
         <p className="text-xs text-[#686876]">
           No ready files yet. Upload a PDF, DOCX, or TXT file.
         </p>
       ) : null}
-      <label htmlFor={inputId} className="sr-only">
-        Upload {title.toLowerCase()}
-      </label>
+      {selectedIds.length > 0 ? (
+        <p className="text-xs text-[#686876]">
+          {selectedIds.length} {selectedIds.length === 1 ? "file" : "files"} selected
+        </p>
+      ) : null}
       <input
+        ref={inputRef}
         id={inputId}
         type="file"
         accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
         disabled={disabled}
+        aria-label={`Choose ${title.toLowerCase()} to upload`}
         onChange={(event) => {
           onUpload(event.currentTarget.files?.[0]);
           event.currentTarget.value = "";
         }}
-        className="block w-full text-xs file:mr-3 file:rounded-md file:border-0 file:bg-[#f3f2f7] file:px-3 file:py-2 file:text-xs file:font-medium"
+        className="sr-only"
       />
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={disabled}
+          aria-controls={inputId}
+          onClick={() => inputRef.current?.click()}
+        >
+          Upload file
+        </Button>
+        {uploading ? (
+          <div className="min-w-36 flex-1" role="status" aria-live="polite">
+            <p className="truncate text-xs text-[#545363]">
+              Uploading {uploadingFileName}...
+            </p>
+            <progress
+              className="mt-1 h-1.5 w-full accent-[#6d4aff]"
+              aria-label={`Uploading ${uploadingFileName}`}
+              max={100}
+            />
+          </div>
+        ) : null}
+      </div>
       <p className="text-xs text-[#777684]">Maximum file size: 4,000,000 bytes.</p>
-    </div>
+    </fieldset>
   );
 }
 

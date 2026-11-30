@@ -14,7 +14,7 @@ import {
   Workflow,
   X,
 } from "lucide-react";
-import { cn } from "../../lib/utils.js";
+import { cn, getUserDisplayName } from "../../lib/utils.js";
 import { FlowPilotLogo } from "../brand/flowpilot-logo.js";
 import { Skeleton } from "../ui/skeleton.js";
 
@@ -86,6 +86,7 @@ export function AppShell({
       approvals: { label: "Approval Center" },
       settings: { label: "Settings" },
     }[activeView] ?? { label: "FlowPilot AI" };
+  const displayName = getUserDisplayName(user);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -224,7 +225,7 @@ export function AppShell({
           const isActive =
             activeView === item.id ||
             (item.id === "advanced" &&
-            !["home", "support-history", "team", "advanced"].includes(activeView));
+              !["home", "support-history", "team", "advanced"].includes(activeView));
           return (
             <button
               key={item.id}
@@ -267,12 +268,10 @@ export function AppShell({
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#6d4aff]/25 text-xs font-semibold text-[#c1b1ff]"
             aria-hidden="true"
           >
-            {user.email.charAt(0).toUpperCase()}
+            {displayName.charAt(0).toUpperCase()}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-semibold text-white">
-              {user.email.split("@")[0]}
-            </p>
+            <p className="truncate text-xs font-semibold text-white">{displayName}</p>
             <p className="truncate text-[11px] text-[#8a889a]">{user.email}</p>
           </div>
           <button
@@ -321,7 +320,7 @@ export function AppShell({
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Topbar */}
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-[#e6e6ee] bg-white/95 px-4 backdrop-blur-sm sm:px-6">
+        <header className="sticky top-0 z-30 flex min-h-14 items-center justify-between gap-3 border-b border-[#e6e6ee] bg-white/95 px-4 py-2 backdrop-blur-sm sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
@@ -331,14 +330,19 @@ export function AppShell({
             >
               <Menu className="h-4 w-4" aria-hidden="true" />
             </button>
-            <div className="flex min-w-0 items-center gap-2 text-sm">
-              <span className="hidden truncate text-[#7b7a89] sm:inline">
-                {selectedWorkspace?.name ?? "Workspace"}
-              </span>
+            <div className="flex min-w-0 flex-col gap-0.5 text-sm sm:flex-row sm:items-center sm:gap-2">
+              <div className="flex min-w-0 items-center gap-1.5 text-[11px]">
+                <span className="shrink-0 font-semibold uppercase tracking-wide text-[#7b7a89]">
+                  Workspace
+                </span>
+                <span className="truncate text-[#545363]">
+                  {selectedWorkspace?.name ?? "None selected"}
+                </span>
+              </div>
               <span className="hidden text-[#c8c7d4] sm:inline" aria-hidden="true">
                 /
               </span>
-              <h1 className="truncate font-semibold text-[#18181f]">
+              <h1 className="truncate font-semibold leading-5 text-[#18181f]">
                 {activeNav?.label ?? "FlowPilot AI"}
               </h1>
             </div>

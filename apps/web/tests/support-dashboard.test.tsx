@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type {
   DocumentDto,
   ReplyDraftDto,
@@ -103,6 +111,7 @@ function installFetch(
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("support dashboard", () => {
@@ -124,6 +133,85 @@ describe("support dashboard", () => {
     expect(screen.getByText("Edit and approve replies")).toBeTruthy();
   });
 
+  it("uploads both sample files and fills the analysis goal", async () => {
+    const sampleDocuments = documents.map((document, index) => ({
+      ...document,
+      filename: index === 0 ? "sample-complaint.txt" : "sample-faq.txt",
+    }));
+    let intentIndex = 0;
+    const fetchMock = installFetch((url, init) => {
+      if (url.endsWith("/analyses")) return jsonResponse([]);
+      if (url.endsWith("/documents") && init?.method === "POST") {
+        const document = sampleDocuments[intentIndex];
+        intentIndex += 1;
+        if (!document) throw new Error("Unexpected sample upload intent.");
+        return jsonResponse({
+          document: { ...document, status: "uploading" },
+          uploadUrl: "/mock-upload",
+          expiresAt: "2026-01-01T00:05:00.000Z",
+          maxUploadBytes: 4_000_000,
+        });
+      }
+      if (url === "/mock-upload" && init?.method === "PUT") {
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith(`/documents/${complaintId}/complete`)) {
+        return jsonResponse(sampleDocuments[0]);
+      }
+      if (url.endsWith(`/documents/${faqId}/complete`)) {
+        return jsonResponse(sampleDocuments[1]);
+      }
+      throw new Error(`Unexpected dashboard request: ${url}`);
+    });
+    render(
+      <SupportDashboard
+        workspace={workspace}
+        documents={documents}
+        onReload={async () => {}}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Try sample data" }));
+
+    expect(await screen.findByText("Add files and describe the goal")).toBeTruthy();
+    expect(screen.getByLabelText("What would you like help with?")).toHaveProperty(
+      "value",
+      "Help resolve this customer complaint using the FAQ.",
+    );
+    expect(screen.getByRole("button", { name: "Review progress" })).not.toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT"),
+    ).toHaveLength(2);
+  });
+
+  it("shows a recoverable error when analysis history fails to load", async () => {
+    let requests = 0;
+    installFetch(() => {
+      requests += 1;
+      return requests === 1
+        ? new Response("unavailable", { status: 503 })
+        : jsonResponse([]);
+    });
+    render(
+      <SupportDashboard
+        workspace={workspace}
+        documents={[]}
+        onReload={async () => {}}
+      />,
+    );
+
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Retry loading analyses" }));
+
+    expect(
+      await screen.findByText("No analyses yet. Start one when you are ready."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("creates an analysis only after a ready complaint, FAQ, and goal are selected", async () => {
     const fetchMock = installFetch((url, init) => {
       if (init?.method === "POST") return jsonResponse(completedAnalysis);
@@ -138,12 +226,15 @@ describe("support dashboard", () => {
     );
 
     fireEvent.click(await screen.findByRole("button", { name: "New Analysis" }));
-    fireEvent.change(screen.getByLabelText("Complaint files"), {
-      target: { value: complaintId },
-    });
-    fireEvent.change(screen.getByLabelText("FAQ"), {
-      target: { value: faqId },
-    });
+    const complaintPicker = within(
+      screen.getByRole("group", { name: "Complaint files" }),
+    );
+    const faqPicker = within(screen.getByRole("group", { name: "FAQ" }));
+    expect(complaintPicker.getByText("faq.txt")).toBeTruthy();
+    fireEvent.click(complaintPicker.getByRole("checkbox", { name: /complaint\.txt/ }));
+    expect(faqPicker.queryByText("complaint.txt")).toBeNull();
+    fireEvent.click(faqPicker.getByRole("radio", { name: /faq\.txt/ }));
+    expect(complaintPicker.queryByText("faq.txt")).toBeNull();
     fireEvent.change(screen.getByLabelText("What would you like help with?"), {
       target: { value: completedAnalysis.goal },
     });
@@ -164,6 +255,160 @@ describe("support dashboard", () => {
         faqDocumentId: faqId,
       });
     });
+  });
+
+  it("keeps the goal visible while starting and offers a retry after timeout", async () => {
+    vi.useFakeTimers();
+    const fetchMock = installFetch((url, init) => {
+      if (url.endsWith("/analyses") && init?.method === "POST") {
+        return new Promise((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          );
+        });
+      }
+      if (url.endsWith("/analyses")) return jsonResponse([]);
+      throw new Error(`Unexpected dashboard request: ${url}`);
+    });
+    render(
+      <SupportDashboard
+        workspace={workspace}
+        documents={documents}
+        onReload={async () => {}}
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "New Analysis" }));
+    const complaintPicker = within(
+      screen.getByRole("group", { name: "Complaint files" }),
+    );
+    fireEvent.click(complaintPicker.getByRole("checkbox", { name: /complaint\.txt/ }));
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "FAQ" })).getByRole("radio", {
+        name: /faq\.txt/,
+      }),
+    );
+    const goalInput = screen.getByLabelText("What would you like help with?");
+    fireEvent.change(goalInput, { target: { value: completedAnalysis.goal } });
+    fireEvent.click(screen.getByRole("button", { name: "Review progress" }));
+
+    expect(goalInput).toHaveProperty("value", completedAnalysis.goal);
+    expect(goalInput).toHaveProperty("disabled", true);
+    expect(screen.getByRole("status").textContent).toContain("Starting analysis.");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    expect(screen.getByRole("alert").textContent).toContain("took too long");
+    expect(goalInput).toHaveProperty("value", completedAnalysis.goal);
+    vi.useRealTimers();
+    fireEvent.click(screen.getByRole("button", { name: "Check History" }));
+    expect(await screen.findByText(/No matching analysis is visible yet/)).toBeTruthy();
+    expect(goalInput).toHaveProperty("value", completedAnalysis.goal);
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url, init]) => String(url).endsWith("/analyses") && init?.method === "POST",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("offers a retry when analysis creation fails", async () => {
+    let createAttempts = 0;
+    installFetch((url, init) => {
+      if (url.endsWith("/analyses") && init?.method === "POST") {
+        createAttempts += 1;
+        return createAttempts === 1
+          ? new Response("unavailable", { status: 503 })
+          : jsonResponse(completedAnalysis);
+      }
+      if (url.endsWith("/analyses")) {
+        return jsonResponse(createAttempts > 1 ? [completedAnalysis] : []);
+      }
+      throw new Error(`Unexpected dashboard request: ${url}`);
+    });
+    render(
+      <SupportDashboard
+        workspace={workspace}
+        documents={documents}
+        onReload={async () => {}}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "New Analysis" }));
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Complaint files" })).getByRole(
+        "checkbox",
+        { name: /complaint\.txt/ },
+      ),
+    );
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "FAQ" })).getByRole("radio", {
+        name: /faq\.txt/,
+      }),
+    );
+    fireEvent.change(screen.getByLabelText("What would you like help with?"), {
+      target: { value: completedAnalysis.goal },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Review progress" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Retry analysis" }));
+    expect(await screen.findByText("Analysis goal")).toBeTruthy();
+    expect(createAttempts).toBe(2);
+  });
+
+  it("shows a clear error and stops the loading state after a server error", async () => {
+    installFetch((url, init) => {
+      if (url.endsWith("/analyses") && init?.method === "POST") {
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: "INTERNAL_ERROR",
+              message: "An unexpected error occurred.",
+              requestId: "test-request",
+            },
+          }),
+          { status: 500, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.endsWith("/analyses")) return jsonResponse([]);
+      throw new Error(`Unexpected dashboard request: ${url}`);
+    });
+    render(
+      <SupportDashboard
+        workspace={workspace}
+        documents={documents}
+        onReload={async () => {}}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "New Analysis" }));
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Complaint files" })).getByRole(
+        "checkbox",
+        { name: /complaint\.txt/ },
+      ),
+    );
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "FAQ" })).getByRole("radio", {
+        name: /faq\.txt/,
+      }),
+    );
+    const goalInput = screen.getByLabelText("What would you like help with?");
+    fireEvent.change(goalInput, {
+      target: { value: completedAnalysis.goal },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Review progress" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("We couldn't start the analysis.");
+    expect(screen.getByRole("button", { name: "Retry analysis" })).toBeTruthy();
+    expect(screen.queryByText(/Starting analysis\. Your goal/)).toBeNull();
+    expect(goalInput).toHaveProperty("value", completedAnalysis.goal);
   });
 
   it("shows FAQ evidence and requires an explicit draft decision without any send action", async () => {
@@ -230,8 +475,9 @@ describe("support dashboard", () => {
       />,
     );
 
-    expect(await screen.findByText("Review customer replies, with a human in control."))
-      .toBeTruthy();
+    expect(
+      await screen.findByText("Review customer replies, with a human in control."),
+    ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "New Analysis" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Try sample data" })).toBeNull();
 
@@ -243,5 +489,22 @@ describe("support dashboard", () => {
     expect(screen.queryByRole("button", { name: "Save draft" })).toBeNull();
     expect(screen.getByRole("button", { name: "Reject" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy();
+  });
+
+  it("tells Reviewers who can start an analysis when history is empty", async () => {
+    installFetch(() => jsonResponse([]));
+    render(
+      <SupportDashboard
+        workspace={{ ...workspace, role: "reviewer" }}
+        documents={[]}
+        onReload={async () => {}}
+      />,
+    );
+
+    expect(
+      await screen.findByText(
+        "No analyses yet. Ask an Admin or Member to prepare one.",
+      ),
+    ).toBeTruthy();
   });
 });

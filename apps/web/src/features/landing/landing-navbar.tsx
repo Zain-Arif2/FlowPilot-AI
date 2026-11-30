@@ -1,19 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Menu, X } from "lucide-react";
 import { FlowPilotLogo } from "../../components/brand/flowpilot-logo.js";
 
 const NAV_LINKS = [
-  { href: "#features", label: "Features" },
-  { href: "#how-it-works", label: "How It Works" },
-  { href: "#faq", label: "FAQ" },
+  { href: "#how-it-works", label: "How it works" },
+  { href: "#team-and-approval", label: "Your team" },
 ] as const;
 
 export function LandingNavbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -28,6 +29,44 @@ export function LandingNavbar() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const menu = mobileMenuRef.current;
+    const focusables = () =>
+      Array.from(
+        menu?.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ) ?? [],
+      );
+    focusables()[0]?.focus();
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMobileOpen(false);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const items = focusables();
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (!first || !last) {
+        event.preventDefault();
+      } else if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      menuButtonRef.current?.focus();
+    };
+  }, [mobileOpen]);
 
   return (
     <header className="sticky top-0 z-40 border-b border-white/10 bg-[#121118]/90 backdrop-blur-md">
@@ -66,13 +105,13 @@ export function LandingNavbar() {
                 href="/login"
                 className="inline-flex h-9 items-center justify-center rounded-lg px-3.5 text-sm font-medium text-[#d4d2e0] transition-colors hover:bg-white/10 hover:text-white"
               >
-                Login
+                Log in
               </Link>
               <Link
                 href="/signup"
                 className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#6d4aff] px-4 text-sm font-medium text-white shadow-xs transition-colors hover:bg-[#5b3be0]"
               >
-                Get Started
+                Get started
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
             </>
@@ -80,9 +119,11 @@ export function LandingNavbar() {
         </div>
 
         <button
+          ref={menuButtonRef}
           type="button"
           onClick={() => setMobileOpen((prev) => !prev)}
           aria-expanded={mobileOpen}
+          aria-controls="landing-mobile-menu"
           aria-label={mobileOpen ? "Close menu" : "Open menu"}
           className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 text-[#d4d2e0] hover:bg-white/10 hover:text-white md:hidden"
         >
@@ -95,7 +136,11 @@ export function LandingNavbar() {
       </div>
 
       {mobileOpen ? (
-        <div className="border-t border-white/10 bg-[#16151c] px-4 py-4 md:hidden">
+        <div
+          id="landing-mobile-menu"
+          ref={mobileMenuRef}
+          className="border-t border-white/10 bg-[#16151c] px-4 py-4 md:hidden"
+        >
           <nav aria-label="Mobile landing navigation" className="space-y-1">
             {NAV_LINKS.map((item) => (
               <a
@@ -125,14 +170,14 @@ export function LandingNavbar() {
                   onClick={() => setMobileOpen(false)}
                   className="inline-flex h-10 items-center justify-center rounded-lg border border-white/15 px-4 text-sm font-medium text-white hover:bg-white/10"
                 >
-                  Login
+                  Log in
                 </Link>
                 <Link
                   href="/signup"
                   onClick={() => setMobileOpen(false)}
                   className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-[#6d4aff] px-4 text-sm font-medium text-white hover:bg-[#5b3be0]"
                 >
-                  Get Started Free
+                  Get started
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
               </>

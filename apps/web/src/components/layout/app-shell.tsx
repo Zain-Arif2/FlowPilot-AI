@@ -135,7 +135,7 @@ export function AppShell({
   }
 
   const sidebarContent = (
-    <div className="flex h-full flex-col bg-[#16151c] text-[#f4f4f7]">
+    <div className="flex h-full flex-col bg-sidebar text-[#f4f4f7]">
       {/* Brand Header */}
       <div className="flex h-14 items-center justify-between border-b border-[#252330] px-4">
         <button
@@ -291,7 +291,7 @@ export function AppShell({
   return (
     <div className="flex min-h-screen w-full bg-[#f8f8fa]">
       {/* Desktop Sidebar */}
-      <aside className="hidden w-64 shrink-0 border-r border-[#252330] lg:sticky lg:top-0 lg:block lg:h-screen">
+      <aside className="hidden w-60 shrink-0 border-r border-sidebar-border lg:sticky lg:top-0 lg:block lg:h-screen">
         {sidebarContent}
       </aside>
 
@@ -320,7 +320,7 @@ export function AppShell({
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Topbar */}
-        <header className="sticky top-0 z-30 flex min-h-14 items-center justify-between gap-3 border-b border-[#e6e6ee] bg-white/95 px-4 py-2 backdrop-blur-sm sm:px-6">
+        <header className="sticky top-0 z-30 flex min-h-16 items-center justify-between gap-3 border-b border-[#e6e6ee] bg-white/95 px-3 py-2 backdrop-blur-sm sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
@@ -357,7 +357,7 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
+        <main className="min-w-0 flex-1 p-3 sm:p-6 lg:p-8">{children}</main>
       </div>
     </div>
   );

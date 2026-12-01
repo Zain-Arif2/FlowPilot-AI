@@ -3,7 +3,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../../lib/utils.js";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6d4aff]/40 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 cursor-pointer select-none",
+  "inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6d4aff]/40 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 cursor-pointer select-none",
   {
     variants: {
       variant: {
@@ -18,10 +18,10 @@ const buttonVariants = cva(
           "bg-[#e11d48] text-white shadow-xs hover:bg-[#be123c]",
       },
       size: {
-        sm: "h-8 px-3 text-xs rounded-md",
-        md: "h-9 px-4 text-sm",
-        lg: "h-10 px-5 text-sm",
-        icon: "h-9 w-9 p-0",
+        sm: "px-3 text-xs rounded-md",
+        md: "px-4 text-sm",
+        lg: "px-5 text-sm",
+        icon: "w-11 p-0",
       },
     },
     defaultVariants: {

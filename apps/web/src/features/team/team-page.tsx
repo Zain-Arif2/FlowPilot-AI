@@ -213,7 +213,7 @@ export function TeamPage({
         </p>
       ) : null}
 
-      {workspace ? <section className="rounded-xl border border-[#e6e6ee] bg-white p-5">
+      {workspace ? <section className="rounded-2xl border border-[#e6e6ee] bg-white p-5 shadow-[0_1px_2px_rgb(20_18_32/0.04),0_8px_24px_rgb(20_18_32/0.03)] sm:p-6">
         <h3 className="font-semibold">Members</h3>
         {loading ? (
           <p className="mt-3 text-sm text-[#686876]" role="status">Loading team...</p>
@@ -245,7 +245,7 @@ export function TeamPage({
                           WorkspaceMemberRoleSchema.parse(event.currentTarget.value),
                         )
                       }
-                      className="h-9 rounded-md border border-[#dedde6] bg-white px-2 text-sm"
+                      className="h-11 max-w-full rounded-lg border border-[#dedde6] bg-white px-2 text-sm"
                     >
                       {ROLES.map((item) => (
                         <option key={item} value={item}>
@@ -270,7 +270,7 @@ export function TeamPage({
       </section> : null}
 
       {workspace && isAdmin ? (
-        <section className="space-y-5 rounded-xl border border-[#e6e6ee] bg-white p-5">
+        <section className="space-y-5 rounded-2xl border border-[#e6e6ee] bg-white p-5 shadow-[0_1px_2px_rgb(20_18_32/0.04),0_8px_24px_rgb(20_18_32/0.03)] sm:p-6">
           <div>
             <h3 className="font-semibold">Invite someone</h3>
             <p className="mt-1 text-sm text-[#686876]">
@@ -298,7 +298,7 @@ export function TeamPage({
                 onChange={(event) =>
                   setRole(WorkspaceMemberRoleSchema.parse(event.currentTarget.value))
                 }
-                className="mt-1 h-10 w-full rounded-md border border-[#dedde6] bg-white px-3 text-sm"
+                className="mt-1 h-11 w-full rounded-lg border border-[#dedde6] bg-white px-3 text-sm"
               >
                 {ROLES.map((item) => (
                   <option key={item} value={item}>

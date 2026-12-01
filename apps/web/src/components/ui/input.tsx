@@ -23,7 +23,7 @@ export const Input = React.forwardRef<
   <input
     ref={ref}
     className={cn(
-      "flex h-10 w-full min-w-0 rounded-lg border border-[#dedee8] bg-white px-3 py-2 text-sm text-[#18181f] placeholder:text-[#8f8e9e] transition-colors focus:border-[#6d4aff] focus:outline-none focus:ring-2 focus:ring-[#6d4aff]/15 disabled:cursor-not-allowed disabled:bg-[#f7f7fa] disabled:opacity-60",
+      "flex h-11 w-full min-w-0 rounded-lg border border-[#dedee8] bg-white px-3 py-2 text-sm text-[#18181f] placeholder:text-[#8f8e9e] transition-colors focus:border-[#6d4aff] focus:outline-none focus:ring-2 focus:ring-[#6d4aff]/15 disabled:cursor-not-allowed disabled:bg-[#f7f7fa] disabled:opacity-60",
       className,
     )}
     {...props}
@@ -53,7 +53,7 @@ export const Select = React.forwardRef<
   <select
     ref={ref}
     className={cn(
-      "flex h-10 w-full min-w-0 rounded-lg border border-[#dedee8] bg-white px-3 py-2 text-sm text-[#18181f] transition-colors focus:border-[#6d4aff] focus:outline-none focus:ring-2 focus:ring-[#6d4aff]/15 disabled:cursor-not-allowed disabled:bg-[#f7f7fa] disabled:opacity-60",
+      "flex h-11 w-full min-w-0 rounded-lg border border-[#dedee8] bg-white px-3 py-2 text-sm text-[#18181f] transition-colors focus:border-[#6d4aff] focus:outline-none focus:ring-2 focus:ring-[#6d4aff]/15 disabled:cursor-not-allowed disabled:bg-[#f7f7fa] disabled:opacity-60",
       className,
     )}
     {...props}

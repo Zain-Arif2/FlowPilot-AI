@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+} from "react";
 import {
   ReplyDraftSchema,
   SupportAnalysisCreateRequestSchema,
@@ -16,13 +23,26 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  CheckCircle2,
+  Circle,
   Download,
+  FileUp,
+  History,
   LoaderCircle,
   Plus,
+  XCircle,
 } from "lucide-react";
 import { apiRequest, getErrorMessage } from "../../lib/api.js";
 import { Button } from "../../components/ui/button.js";
-import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card.js";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "../../components/ui/card.js";
+import { Badge } from "../../components/ui/badge.js";
+import { EmptyState } from "../../components/ui/empty-state.js";
 import { Skeleton } from "../../components/ui/skeleton.js";
 import { mediaTypeFor, uploadWorkspaceDocument } from "../documents/upload.js";
 import { SAMPLE_COMPLAINT, SAMPLE_FAQ } from "./sample-data.js";
@@ -275,8 +295,6 @@ export function SupportDashboard({
   const [uploadingFileName, setUploadingFileName] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [draftIndex, setDraftIndex] = useState(0);
-  const [draftContent, setDraftContent] = useState("");
   const analysisAttemptRef = useRef<{
     readonly startedAt: number;
     readonly existingIds: ReadonlySet<string>;
@@ -290,7 +308,6 @@ export function SupportDashboard({
     () => documents.filter((document) => document.status === "ready"),
     [documents],
   );
-  const currentDraft = activeAnalysis?.drafts[draftIndex] ?? null;
   const selectedComplaintItemCount = complaintIds.every((id) =>
     Object.prototype.hasOwnProperty.call(complaintItemCounts, id),
   )
@@ -380,10 +397,6 @@ export function SupportDashboard({
     return () => window.clearInterval(timer);
   }, [activeAnalysis?.id, activeAnalysis?.status, screen]);
 
-  useEffect(() => {
-    setDraftContent(currentDraft?.content ?? "");
-  }, [activeAnalysis?.id, currentDraft?.id, currentDraft?.content]);
-
   function startNewAnalysis() {
     setActiveAnalysis(null);
     setComplaintIds([]);
@@ -393,7 +406,6 @@ export function SupportDashboard({
     setError("");
     setNotice("");
     setStep(1);
-    setDraftIndex(0);
     setScreen("wizard");
   }
 
@@ -573,7 +585,6 @@ export function SupportDashboard({
 
   function openAnalysis(analysis: SupportAnalysisDto) {
     setActiveAnalysis(analysis);
-    setDraftIndex(0);
     setScreen("wizard");
     setStep(canReview(analysis) ? 3 : 2);
     setError("");
@@ -600,21 +611,24 @@ export function SupportDashboard({
     );
   }
 
-  async function saveDraft(decision?: "approved" | "rejected") {
-    if (!currentDraft) return;
+  async function saveDraft(
+    draft: ReplyDraftDto,
+    content: string,
+    decision?: "approved" | "rejected",
+  ) {
     setBusy(true);
     setError("");
     try {
-      let updated = currentDraft;
-      if (draftContent.trim() !== currentDraft.content) {
+      let updated = draft;
+      if (content.trim() !== draft.content) {
         updated = await apiRequest(
-          `${workspacePath}/replies/${encodeURIComponent(currentDraft.id)}`,
+          `${workspacePath}/replies/${encodeURIComponent(draft.id)}`,
           ReplyDraftSchema,
           {
             method: "PATCH",
             body: {
-              content: draftContent,
-              expectedRevision: currentDraft.revision,
+              content,
+              expectedRevision: draft.revision,
             },
           },
         );
@@ -622,7 +636,7 @@ export function SupportDashboard({
       }
       if (decision) {
         updated = await apiRequest(
-          `${workspacePath}/replies/${encodeURIComponent(currentDraft.id)}/decisions`,
+          `${workspacePath}/replies/${encodeURIComponent(draft.id)}/decisions`,
           ReplyDraftSchema,
           {
             method: "POST",
@@ -766,11 +780,23 @@ export function SupportDashboard({
             </div>
           ) : null}
           {displayed.length === 0 ? (
-            <Card className="p-6 text-sm text-[#686876]">
-              {canPrepare
-                ? "No analyses yet. Start one when you are ready."
-                : "No analyses yet. Ask an Admin or Member to prepare one."}
-            </Card>
+            <EmptyState
+              icon={History}
+              title={historyOnly ? "No analyses in history yet" : "No analyses yet"}
+              description={
+                canPrepare
+                  ? "Start a new analysis when you are ready. Completed work will appear here."
+                  : "Ask an Admin or Member to prepare an analysis for this workspace."
+              }
+              action={
+                !historyOnly && canPrepare ? (
+                  <Button onClick={startNewAnalysis}>
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    New analysis
+                  </Button>
+                ) : undefined
+              }
+            />
           ) : (
             <div className="space-y-3">
               {displayed.map((analysis) => (
@@ -781,13 +807,25 @@ export function SupportDashboard({
                   <div className="min-w-0">
                     <p className="truncate font-medium">{analysis.goal}</p>
                     <p className="mt-1 text-sm text-[#686876]">
-                      {new Date(analysis.updatedAt).toLocaleString()} ·{" "}
-                      {statusLabel(analysis.status)}
+                      {new Date(analysis.updatedAt).toLocaleString()}
                     </p>
                   </div>
-                  <Button variant="outline" onClick={() => openAnalysis(analysis)}>
-                    Open analysis
-                  </Button>
+                  <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
+                    <Badge
+                      variant={
+                        analysis.status === "succeeded"
+                          ? "success"
+                          : analysis.status === "failed" || analysis.status === "partial"
+                            ? "warning"
+                            : "purple"
+                      }
+                    >
+                      {statusLabel(analysis.status)}
+                    </Badge>
+                    <Button variant="outline" onClick={() => openAnalysis(analysis)}>
+                      Open analysis
+                    </Button>
+                  </div>
                 </Card>
               ))}
             </div>
@@ -821,6 +859,51 @@ export function SupportDashboard({
           Home
         </Button>
       </div>
+
+      <ol
+        aria-label="Analysis steps"
+        className="grid grid-cols-3 gap-2 rounded-2xl border border-[#e6e6ee] bg-white p-3 shadow-sm sm:gap-4 sm:p-4"
+      >
+        {[
+          ["1", "Add files"],
+          ["2", "Progress"],
+          ["3", "Review replies"],
+        ].map(([number, label], index) => {
+          const isComplete = index + 1 < visibleStep;
+          const isCurrent = index + 1 === visibleStep;
+          return (
+            <li
+              key={number}
+              aria-current={isCurrent ? "step" : undefined}
+              className="flex min-w-0 items-center gap-2 sm:gap-3"
+            >
+              <span
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                  isComplete || isCurrent
+                    ? "bg-[#6d4aff] text-white"
+                    : "bg-[#f1f0f5] text-[#777684]"
+                }`}
+              >
+                {isComplete ? (
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  number
+                )}
+              </span>
+              <span
+                className={`truncate text-xs font-medium sm:text-sm ${
+                  isCurrent ? "text-[#18181f]" : "text-[#777684]"
+                }`}
+              >
+                <span className="sm:hidden">
+                  {label === "Review replies" ? "Review" : label}
+                </span>
+                <span className="hidden sm:inline">{label}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
 
       {error ? <ErrorMessage message={error} /> : null}
       {notice ? (
@@ -962,15 +1045,38 @@ export function SupportDashboard({
               {progressSteps(activeAnalysis, clockNow).map((progress) => (
                 <li
                   key={progress.id}
-                  className="flex items-center justify-between gap-3 rounded-lg bg-[#f7f6fb] p-3 text-sm"
+                  className="flex min-h-[68px] items-center gap-3 rounded-xl border border-[#e9e7f0] bg-white p-3 text-sm sm:p-4"
                   data-status={progress.status}
                 >
-                  <span>{progress.label}</span>
-                  <span className="shrink-0 text-[#686876]">
-                    {progressStatusLabel(progress, activeAnalysis)}
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#f2effc] text-[#6d4aff]">
+                    {progress.status === "done" ? (
+                      <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+                    ) : progress.status === "running" ? (
+                      <LoaderCircle
+                        className="h-5 w-5 animate-spin"
+                        aria-hidden="true"
+                      />
+                    ) : progress.status === "failed" ? (
+                      <XCircle
+                        className="h-5 w-5 text-amber-700"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Circle className="h-5 w-5 text-[#9896a5]" aria-hidden="true" />
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium text-[#18181f]">
+                      {progress.label}
+                    </span>
+                    <span className="mt-0.5 block text-xs capitalize text-[#686876]">
+                      {progressStatusLabel(progress, activeAnalysis)}
+                    </span>
+                  </span>
+                  <span className="w-28 shrink-0 text-right text-xs text-[#686876]">
                     {progress.elapsedMs === null
-                      ? ""
-                      : ` · ${formatElapsed(progress.elapsedMs)}`}
+                      ? "—"
+                      : formatElapsed(progress.elapsedMs)}
                   </span>
                 </li>
               ))}
@@ -1095,108 +1201,36 @@ export function SupportDashboard({
             </Card>
           )}
 
-          {currentDraft ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>
-                  Reply {draftIndex + 1} of {activeAnalysis.drafts.length}
-                </CardTitle>
-                <p className="text-sm text-[#686876]">
-                  This is a draft only. It will not be sent.
-                </p>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {currentDraft.complaintItemId ? (
-                  <p className="rounded-lg bg-[#f7f7fa] p-3 text-sm text-[#42414f]">
-                    {activeAnalysis.report?.findings.find(
-                      (finding) =>
-                        finding.complaintItemId === currentDraft.complaintItemId &&
-                        finding.sourceRole === "complaint",
-                    )?.excerpt ?? "Complaint details are unavailable."}
-                  </p>
-                ) : null}
-                <label htmlFor="reply-draft" className="sr-only">
-                  {canPrepare ? "Edit reply draft" : "Reply draft"}
-                </label>
-                <textarea
-                  id="reply-draft"
-                  rows={6}
-                  maxLength={10_000}
-                  readOnly={!canPrepare}
-                  value={draftContent}
-                  onChange={(event) => setDraftContent(event.currentTarget.value)}
-                  className="w-full rounded-lg border border-[#d9d8e2] bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6d4aff]/40 read-only:bg-[#f5f5f8]"
-                />
-                {currentDraft.evidence.map((evidence) => (
-                  <p key={evidence.sourceId} className="text-xs text-[#686876]">
-                    FAQ evidence: “{evidence.excerpt}”
-                  </p>
-                ))}
-                {currentDraft.unsupportedClaims.length > 0 ? (
-                  <div
-                    role="alert"
-                    className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900"
-                  >
-                    <p className="font-medium">
-                      Review these unsupported claims before approval:
-                    </p>
-                    <ul className="mt-1 list-disc pl-5">
-                      {currentDraft.unsupportedClaims.map((claim) => (
-                        <li key={claim}>{claim}</li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
-                <div className="flex flex-wrap gap-2">
-                  {canPrepare ? (
-                    <Button
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => void saveDraft()}
-                    >
-                      Save draft
-                    </Button>
-                  ) : null}
-                  {canDecide ? (
-                    <>
-                      <Button
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() => void saveDraft("rejected")}
-                      >
-                        Reject
-                      </Button>
-                      <Button
-                        disabled={busy}
-                        onClick={() => void saveDraft("approved")}
-                      >
-                        {busy
-                          ? "Saving..."
-                          : canPrepare
-                            ? "Save and approve"
-                            : "Approve"}
-                      </Button>
-                    </>
-                  ) : null}
-                  {draftIndex > 0 ? (
-                    <Button
-                      variant="ghost"
-                      onClick={() => setDraftIndex((index) => index - 1)}
-                    >
-                      Previous reply
-                    </Button>
-                  ) : null}
-                  {draftIndex + 1 < activeAnalysis.drafts.length ? (
-                    <Button
-                      variant="ghost"
-                      onClick={() => setDraftIndex((index) => index + 1)}
-                    >
-                      Next reply
-                    </Button>
-                  ) : null}
-                </div>
-              </CardContent>
-            </Card>
+          {activeAnalysis.drafts.length > 0 ? (
+            <div className="space-y-4">
+              {activeAnalysis.drafts.map((draft, index) => {
+                const customerFinding = activeAnalysis.report?.findings.find(
+                  (finding) =>
+                    finding.complaintItemId === draft.complaintItemId &&
+                    finding.sourceRole === "complaint",
+                );
+                return (
+                  <ReplyReviewCard
+                    key={draft.id}
+                    draft={draft}
+                    index={index}
+                    customerMessage={
+                      customerFinding?.excerpt ?? "Complaint details are unavailable."
+                    }
+                    needsHuman={
+                      Boolean(customerFinding?.needsHuman) ||
+                      draft.unsupportedClaims.length > 0
+                    }
+                    canEdit={canPrepare}
+                    canDecide={canDecide}
+                    busy={busy}
+                    onSave={(content, decision) =>
+                      saveDraft(draft, content, decision)
+                    }
+                  />
+                );
+              })}
+            </div>
           ) : (
             <Card className="p-5 text-sm text-[#686876]">
               No reply drafts were produced.
@@ -1205,6 +1239,174 @@ export function SupportDashboard({
         </div>
       ) : null}
     </div>
+  );
+}
+
+function ReplyReviewCard({
+  draft,
+  index,
+  customerMessage,
+  needsHuman,
+  canEdit,
+  canDecide,
+  busy,
+  onSave,
+}: {
+  readonly draft: ReplyDraftDto;
+  readonly index: number;
+  readonly customerMessage: string;
+  readonly needsHuman: boolean;
+  readonly canEdit: boolean;
+  readonly canDecide: boolean;
+  readonly busy: boolean;
+  readonly onSave: (
+    content: string,
+    decision?: "approved" | "rejected",
+  ) => Promise<void>;
+}) {
+  const [content, setContent] = useState(draft.content);
+  const [editing, setEditing] = useState(false);
+
+  useEffect(() => {
+    if (!editing) setContent(draft.content);
+  }, [draft.content, editing]);
+
+  async function save(decision?: "approved" | "rejected") {
+    await onSave(content, decision);
+    if (decision) setEditing(false);
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-4">
+        <div>
+          <CardTitle>Reply draft {index + 1}</CardTitle>
+          <CardDescription className="mt-1">
+            Prepared reply · never sent automatically
+          </CardDescription>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {needsHuman ? <Badge variant="warning">Needs human review</Badge> : null}
+          <Badge
+            variant={
+              draft.status === "approved"
+                ? "success"
+                : draft.status === "rejected"
+                  ? "destructive"
+                  : "default"
+            }
+          >
+            {draft.status.replaceAll("_", " ")}
+          </Badge>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid gap-4 lg:grid-cols-2">
+          <section className="min-w-0 rounded-xl border border-[#e9e7f0] bg-[#fafafe] p-4">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-[#686876]">
+              Customer message
+            </h4>
+            <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-[#302f3b]">
+              {customerMessage}
+            </p>
+          </section>
+          <section className="min-w-0">
+            <label
+              htmlFor={`reply-draft-${draft.id}`}
+              className="text-xs font-semibold uppercase tracking-wide text-[#686876]"
+            >
+              Reply {editing ? "editor" : "draft"}
+            </label>
+            <textarea
+              id={`reply-draft-${draft.id}`}
+              rows={6}
+              maxLength={10_000}
+              readOnly={!editing}
+              value={content}
+              onChange={(event) => setContent(event.currentTarget.value)}
+              className="mt-2 min-h-36 w-full resize-y rounded-xl border border-[#d9d8e2] bg-white px-3 py-2.5 text-sm leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6d4aff]/40 read-only:bg-[#f5f5f8]"
+            />
+          </section>
+        </div>
+
+        {draft.evidence.length > 0 ? (
+          <section className="rounded-xl border border-[#dfd7fa] bg-[#faf8ff] p-4">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-[#5b3be0]">
+              FAQ evidence
+            </h4>
+            <ul className="mt-2 space-y-2">
+              {draft.evidence.map((evidence) => (
+                <li
+                  key={evidence.sourceId}
+                  className="border-l-2 border-[#b6a6f5] pl-3 text-sm leading-relaxed text-[#454253]"
+                >
+                  {evidence.excerpt}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {draft.unsupportedClaims.length > 0 ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"
+          >
+            <p className="font-medium">Review unsupported claims before approval</p>
+            <ul className="mt-1 list-disc pl-5">
+              {draft.unsupportedClaims.map((claim) => (
+                <li key={claim}>{claim}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        <div className="flex flex-col-reverse gap-2 border-t border-[#efeff4] pt-4 sm:flex-row sm:justify-end">
+          {canEdit ? (
+            editing ? (
+              <>
+                <Button
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    setContent(draft.content);
+                    setEditing(false);
+                  }}
+                >
+                  Cancel edit
+                </Button>
+                <Button disabled={busy} onClick={() => void save()}>
+                  {busy ? "Saving..." : "Save draft"}
+                </Button>
+              </>
+            ) : (
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => setEditing(true)}
+              >
+                Edit
+              </Button>
+            )
+          ) : null}
+          {canDecide ? (
+            <>
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => void save("rejected")}
+                className="text-rose-700 hover:bg-rose-50"
+              >
+                Reject
+              </Button>
+              <Button disabled={busy} onClick={() => void save("approved")}>
+                {busy ? "Saving..." : "Approve"}
+              </Button>
+            </>
+          ) : null}
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -1231,6 +1433,14 @@ function DocumentPicker({
 }) {
   const inputId = title === "FAQ" ? "faq-upload" : "complaint-upload";
   const inputRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+
+  function handleDrop(event: DragEvent<HTMLLabelElement>) {
+    event.preventDefault();
+    setDragging(false);
+    onUpload(event.dataTransfer.files[0]);
+  }
+
   return (
     <fieldset className="min-w-0 space-y-2 rounded-lg border border-[#e6e6ee] p-3">
       <legend className="px-1 text-sm font-medium">{title}</legend>
@@ -1276,6 +1486,26 @@ function DocumentPicker({
           {selectedIds.length} {selectedIds.length === 1 ? "file" : "files"} selected
         </p>
       ) : null}
+      <label
+        htmlFor={inputId}
+        onDragOver={(event) => {
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={handleDrop}
+        className={`flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed px-3 py-4 text-center transition-colors ${
+          dragging
+            ? "border-[#6d4aff] bg-[#f2effc]"
+            : "border-[#d7d5e0] bg-[#fafafe] hover:border-[#9b88ee] hover:bg-[#f7f5ff]"
+        }`}
+      >
+        <FileUp className="h-5 w-5 text-[#6d4aff]" aria-hidden="true" />
+        <span className="text-sm font-medium text-[#302d3b]">
+          Drop a file here or choose to browse
+        </span>
+        <span className="text-xs text-[#686876]">PDF, DOCX, or TXT · max 4 MB</span>
+      </label>
       <input
         ref={inputRef}
         id={inputId}
@@ -1292,21 +1522,21 @@ function DocumentPicker({
       <div className="flex flex-wrap items-center gap-3">
         <Button
           type="button"
-          size="sm"
+          size="md"
           variant="outline"
           disabled={disabled}
           aria-controls={inputId}
           onClick={() => inputRef.current?.click()}
         >
-          Upload file
+          Browse files
         </Button>
         {uploading ? (
           <div className="min-w-36 flex-1" role="status" aria-live="polite">
-            <p className="truncate text-xs text-[#545363]">
-              Uploading {uploadingFileName}...
+            <p className="truncate text-xs font-medium text-[#545363]">
+              Uploading {uploadingFileName}
             </p>
             <progress
-              className="mt-1 h-1.5 w-full accent-[#6d4aff]"
+              className="mt-2 h-2 w-full accent-[#6d4aff]"
               aria-label={`Uploading ${uploadingFileName}`}
               max={100}
             />

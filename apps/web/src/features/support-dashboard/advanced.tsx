@@ -74,10 +74,12 @@ export function AdvancedView({
           return (
             <section
               key={view.id}
-              className="rounded-xl border border-[#e6e6ee] bg-white p-5"
+              className="group rounded-2xl border border-[#e6e6ee] bg-white p-5 shadow-[0_1px_2px_rgb(20_18_32/0.04),0_8px_24px_rgb(20_18_32/0.03)] transition-shadow hover:shadow-md sm:p-6"
             >
               <div className="flex items-start gap-3">
-                <Icon className="mt-0.5 h-5 w-5 shrink-0 text-[#6d4aff]" aria-hidden="true" />
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#f2effc] text-[#6d4aff]">
+                  <Icon className="h-5 w-5" aria-hidden="true" />
+                </span>
                 <div className="min-w-0 flex-1">
                   <h3 className="font-semibold">{view.label}</h3>
                   <p className="mt-1 text-sm text-[#686876]">{view.description}</p>

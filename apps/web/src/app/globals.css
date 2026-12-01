@@ -9,20 +9,59 @@
   --color-brand: #6d4aff;
   --color-brand-hover: #5b3be0;
   --color-brand-soft: #f2effc;
+  --color-ink: #18181f;
+  --color-muted: #686876;
+  --color-line: #e6e6ee;
+  --color-canvas: #f8f8fa;
+  --radius-card: 1rem;
+  --shadow-card: 0 1px 2px rgb(20 18 32 / 4%), 0 8px 24px rgb(20 18 32 / 3%);
 }
 
 @layer base {
+  :root {
+    color-scheme: light;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
   html {
     scroll-behavior: smooth;
   }
 
   body {
-    overflow-x: hidden;
+    min-width: 320px;
+    overflow-x: clip;
+    background: var(--color-canvas);
+    color: var(--color-ink);
   }
 
   :focus-visible {
     outline: 2px solid #6d4aff;
     outline-offset: 2px;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+
+  button {
+    min-height: 44px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      scroll-behavior: auto !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }
 

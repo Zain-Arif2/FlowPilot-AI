@@ -419,7 +419,7 @@ export function ExecutionsView({
       ) : (
         <Card>
           {/* Desktop Table */}
-          <div className="hidden overflow-x-auto md:block">
+          <div className="hidden overflow-x-auto lg:block">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-[#efeff4] text-xs font-medium text-[#686876]">
@@ -467,7 +467,7 @@ export function ExecutionsView({
           </div>
 
           {/* Mobile Cards */}
-          <ul className="divide-y divide-[#efeff4] md:hidden">
+          <ul className="divide-y divide-[#efeff4] lg:hidden">
             {filteredExecutions.map((exec) => (
               <li key={exec.id} className="space-y-2.5 p-4">
                 <div className="flex items-start justify-between gap-2">

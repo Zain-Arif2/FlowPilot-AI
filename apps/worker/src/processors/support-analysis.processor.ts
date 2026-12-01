@@ -5,7 +5,6 @@ import {
   SupportReportSchema,
 } from "@flowpilot/shared";
 import {
-  recordRequestTiming,
   withRequestQueryMetrics,
   type RequestQueryMetrics,
 } from "@flowpilot/db";
@@ -188,6 +187,7 @@ export function createSupportAnalysisProcessor(dependencies: {
     const research = taskOutput(execution, "research", ResearchOutputSchema);
     const response = taskOutput(execution, "response", ResponseOutputSchema);
     const reporting = taskOutput(execution, "reporting", ReportingOutputSchema);
+    const responseNeedsHumanIds = new Set(response?.needsHumanItemIds ?? []);
     const warnings = research
       ? [...research.warnings]
       : ["Research results are unavailable."];
@@ -212,7 +212,11 @@ export function createSupportAnalysisProcessor(dependencies: {
         ...(finding.complaintItemId
           ? { complaintItemId: finding.complaintItemId }
           : {}),
-        ...(finding.needsHuman ? { needsHuman: true } : {}),
+        ...(finding.needsHuman ||
+        (finding.complaintItemId &&
+          responseNeedsHumanIds.has(finding.complaintItemId))
+          ? { needsHuman: true }
+          : {}),
       })) ?? []),
     ];
     const needsHumanCount =
@@ -220,6 +224,11 @@ export function createSupportAnalysisProcessor(dependencies: {
     if (needsHumanCount > 0) {
       warnings.push(
         `${needsHumanCount} complaint item${needsHumanCount === 1 ? "" : "s"} need human review because the FAQ does not answer them.`,
+      );
+    }
+    if (responseNeedsHumanIds.size > 0) {
+      warnings.push(
+        `${responseNeedsHumanIds.size} complaint item${responseNeedsHumanIds.size === 1 ? "" : "s"} need human review because a safe reply draft could not be produced.`,
       );
     }
     if (

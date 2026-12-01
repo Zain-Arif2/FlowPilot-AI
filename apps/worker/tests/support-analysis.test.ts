@@ -39,6 +39,9 @@ function createTask(
     status,
     output,
     errorCode: status === "failed" ? "PROVIDER_UNAVAILABLE" : null,
+    checkpoint: null,
+    failureReason: status === "failed" ? "The AI provider timed out." : null,
+    failureDetails: null,
     retryCount: 0,
     createdAt: new Date("2026-01-01T00:00:00.000Z"),
     updatedAt: new Date("2026-01-01T00:00:00.000Z"),
@@ -101,6 +104,7 @@ describe("support analysis processing", () => {
         drafts: [
           {
             complaintSourceId,
+            complaintItemId: "complaint-1-1",
             content: "We can review the duplicate charge.",
             evidenceSourceIds: [faqSourceId],
             unsupportedClaims: [],
@@ -163,6 +167,7 @@ describe("support analysis processing", () => {
         drafts: [
           expect.objectContaining({
             complaintSourceId,
+            complaintItemId: "complaint-1-1",
             evidenceSourceIds: [faqSourceId],
           }),
         ],

@@ -501,7 +501,10 @@ model AgentTask {
   input        Json                  @db.JsonB
   status       AgentTaskStatus       @default(pending)
   output       Json?                 @db.JsonB
+  checkpoint   Json?                 @db.JsonB
   errorCode    String?               @db.VarChar(80)
+  failureReason String?              @db.VarChar(240)
+  failureDetails Json?               @db.JsonB
   retryCount   Int                   @default(0)
   createdAt    DateTime              @default(now()) @db.Timestamptz(6)
   updatedAt    DateTime              @updatedAt @db.Timestamptz(6)
@@ -590,6 +593,7 @@ model ReplyDraft {
   workspaceId       String           @db.Uuid
   analysisId        String           @db.Uuid
   complaintSourceId String           @db.Uuid
+  complaintItemId   String?          @db.VarChar(80)
   content           String           @db.Text
   evidence          Json             @db.JsonB
   unsupportedClaims Json             @db.JsonB

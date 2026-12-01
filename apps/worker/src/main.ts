@@ -91,6 +91,7 @@ export async function startWorkerFoundation(): Promise<void> {
     process.env.OPENROUTER_ALLOW_DATA_COLLECTION,
     "OPENROUTER_ALLOW_DATA_COLLECTION",
   );
+  const agentOpenRouterTimeoutMs = 90_000;
   assertOpenRouterPrivacySettings({
     model: openRouterModel,
     allowNonZdr,
@@ -100,6 +101,10 @@ export async function startWorkerFoundation(): Promise<void> {
   workerLogger.info(
     { allowNonZdr, allowDataCollectionFallback },
     "OpenRouter privacy settings loaded",
+  );
+  workerLogger.info(
+    { model: openRouterModel, timeoutMs: agentOpenRouterTimeoutMs },
+    "OpenRouter agent timeout configured",
   );
   const redisUrl = required("REDIS_URL");
   const redisTarget = parseRedisUrl(redisUrl);
@@ -163,6 +168,7 @@ export async function startWorkerFoundation(): Promise<void> {
       apiKey: openRouterApiKey,
       model: openRouterModel,
       timeoutMs: openRouterTimeoutMs,
+      nodeEnv: process.env.NODE_ENV,
       allowNonZdr,
       allowDataCollectionFallback,
       onDataCollectionFallback: () =>
@@ -176,11 +182,10 @@ export async function startWorkerFoundation(): Promise<void> {
   const agentModel = createOpenRouterAdapter({
     apiKey: openRouterApiKey,
     model: openRouterModel,
-    timeoutMs: openRouterTimeoutMs,
+    timeoutMs: agentOpenRouterTimeoutMs,
+    nodeEnv: process.env.NODE_ENV,
     allowNonZdr,
     allowDataCollectionFallback,
-    onRequestAttempt: (attempt) =>
-      workerLogger.info(attempt, "OpenRouter agent request attempt"),
     onDataCollectionFallback: () =>
       workerLogger.warn(
         { model: openRouterModel, dataCollection: "allow" },

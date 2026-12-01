@@ -192,8 +192,13 @@ describe("adapter boundaries", () => {
   });
 
   it("aborts and maps timeouts to PROVIDER_UNAVAILABLE", async () => {
+    const attempts: unknown[] = [];
     const timedOut = createOpenRouterAdapter(
-      { ...openRouterConfig, timeoutMs: 10 },
+      {
+        ...openRouterConfig,
+        timeoutMs: 10,
+        onRequestAttempt: (attempt) => attempts.push(attempt),
+      },
       (_input, init) =>
         new Promise((_resolve, reject) => {
           init?.signal?.addEventListener("abort", () => {
@@ -211,6 +216,20 @@ describe("adapter boundaries", () => {
         validator: z.object({ ok: z.boolean() }),
       }),
     ).rejects.toMatchObject({ code: "PROVIDER_UNAVAILABLE" });
+    expect(attempts).toEqual([
+      {
+        schemaName: "timeout_check",
+        attemptNumber: 1,
+        dataCollection: "deny",
+        zdr: true,
+        requireParameters: true,
+        httpStatus: null,
+        durationMs: expect.any(Number),
+        inputBytes: expect.any(Number),
+        timedOut: true,
+        safeReason: "REQUEST_TIMEOUT",
+      },
+    ]);
   });
 
   it("maps provider and structured-output failures without exposing provider bodies", async () => {
@@ -325,6 +344,7 @@ describe("adapter boundaries", () => {
 
   it("uses allow only after an eligible-endpoint policy rejection in opted-in development", async () => {
     const requestBodies: Array<Record<string, unknown>> = [];
+    const attempts: unknown[] = [];
     let configFallbacks = 0;
     let requestFallbacks = 0;
     const adapter = createOpenRouterAdapter(
@@ -333,6 +353,7 @@ describe("adapter boundaries", () => {
         model: "provider/model:free",
         allowNonZdr: true,
         allowDataCollectionFallback: true,
+        onRequestAttempt: (attempt) => attempts.push(attempt),
         onDataCollectionFallback: () => {
           configFallbacks += 1;
         },
@@ -373,6 +394,32 @@ describe("adapter boundaries", () => {
       { require_parameters: true, data_collection: "deny", zdr: false },
       { require_parameters: true, data_collection: "allow", zdr: false },
     ]);
+    expect(attempts).toEqual([
+      {
+        schemaName: "result",
+        attemptNumber: 1,
+        dataCollection: "deny",
+        zdr: false,
+        requireParameters: true,
+        httpStatus: 404,
+        durationMs: expect.any(Number),
+        inputBytes: expect.any(Number),
+        timedOut: false,
+        safeReason: "NO_ENDPOINTS_MATCHING_DATA_POLICY",
+      },
+      {
+        schemaName: "result",
+        attemptNumber: 2,
+        dataCollection: "allow",
+        zdr: false,
+        requireParameters: true,
+        httpStatus: 200,
+        durationMs: expect.any(Number),
+        inputBytes: expect.any(Number),
+        timedOut: false,
+        safeReason: "OK",
+      },
+    ]);
     expect(configFallbacks).toBe(1);
     expect(requestFallbacks).toBe(1);
   });
@@ -380,12 +427,14 @@ describe("adapter boundaries", () => {
   it("does not enable data collection when only the non-ZDR exception is enabled", async () => {
     let requestCount = 0;
     let requestBody: Record<string, unknown> | undefined;
+    const attempts: unknown[] = [];
     const adapter = createOpenRouterAdapter(
       {
         ...openRouterConfig,
         model: "provider/model:free",
         allowNonZdr: true,
         allowDataCollectionFallback: false,
+        onRequestAttempt: (attempt) => attempts.push(attempt),
       },
       async (_input, init) => {
         requestCount += 1;
@@ -420,6 +469,20 @@ describe("adapter boundaries", () => {
       data_collection: "deny",
       zdr: false,
     });
+    expect(attempts).toEqual([
+      {
+        schemaName: "result",
+        attemptNumber: 1,
+        dataCollection: "deny",
+        zdr: false,
+        requireParameters: true,
+        httpStatus: 404,
+        durationMs: expect.any(Number),
+        inputBytes: expect.any(Number),
+        timedOut: false,
+        safeReason: "NO_ENDPOINTS_MATCHING_DATA_POLICY",
+      },
+    ]);
   });
 
   it("redacts sensitive values from structured logs", async () => {

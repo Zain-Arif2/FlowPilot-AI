@@ -5,7 +5,11 @@ import {
   ResearchOutputSchema,
   type AgentPlan,
 } from "@flowpilot/shared";
-import { OpenRouterError } from "@flowpilot/shared/ai/openrouter";
+import {
+  OpenRouterError,
+  type OpenRouterRequestAttempt,
+} from "@flowpilot/shared/ai/openrouter";
+import { OpenRouterQuotaLimitError } from "@flowpilot/shared/ai/quota";
 import type { AgentRepository } from "@flowpilot/db/repositories";
 import type { Prisma } from "@flowpilot/db";
 import type { TenantContext } from "@flowpilot/db/tenant-transaction";
@@ -23,8 +27,8 @@ import {
   type AgentToolRegistry,
   type AgentTaskStatusSummary,
 } from "./tools/registry.js";
-import { AgentOutputError } from "./errors.js";
-import { planAgentGoal } from "./planner.js";
+import { AgentOutputError, AgentQuotaError } from "./errors.js";
+import { createSupportAnalysisPlan } from "./planner.js";
 import { runResearchAgent } from "./research.agent.js";
 import { runResponseAgent } from "./response.agent.js";
 import { runReportingAgent } from "./reporting.agent.js";
@@ -37,6 +41,7 @@ type AgentRepositoryContract = Pick<
   | "savePlanAndTasks"
   | "markTaskRunning"
   | "updateTaskInput"
+  | "saveTaskCheckpoint"
   | "markTaskSucceeded"
   | "markTaskRetry"
   | "markTaskFailed"
@@ -49,6 +54,75 @@ export interface AgentExecutionJob {
   readonly executionId: string;
   readonly workspaceId: string;
   readonly userId: string;
+}
+
+function failureReason(error: unknown): string {
+  if (error instanceof AgentQuotaError) {
+    return `This analysis reached its ${AGENT_LIMITS.maxAiCallsPerExecution}-call AI limit; no further AI requests were made.`;
+  }
+  if (error instanceof OpenRouterQuotaLimitError) {
+    switch (error.limitScope) {
+      case "perMinute":
+        return "The local AI request rate limit was reached; no further requests were made.";
+      case "perUtcDay":
+        return "The configured daily AI request limit was reached; no further requests were made.";
+      case "perExecution":
+        return `This analysis reached its ${AGENT_LIMITS.maxAiCallsPerExecution}-call AI limit; no further AI requests were made.`;
+    }
+  }
+  if (error instanceof OpenRouterError) {
+    switch (error.providerReason) {
+      case "REQUEST_TIMEOUT":
+        return "The AI provider timed out while processing this batch.";
+      case "NETWORK_ERROR":
+        return "The AI provider could not be reached.";
+      case "RATE_LIMITED":
+        return "The AI provider rate limit was reached; no further requests were made.";
+      case "NO_ENDPOINTS_MATCHING_DATA_POLICY":
+        return "The provider rejected the configured local privacy policy.";
+      case "MODEL_REJECTED":
+        return "The configured free model is unavailable for this request.";
+      case "INSUFFICIENT_CREDITS":
+        return "The provider's free allowance may be exhausted.";
+      case "STRUCTURED_OUTPUT_REJECTED":
+        return "The AI provider rejected the required response format.";
+      case "AUTHENTICATION_REJECTED":
+        return "The AI provider rejected its configured credentials.";
+      case "INVALID_PROVIDER_RESPONSE":
+        return "The AI provider returned an unreadable response.";
+      case "INVALID_STRUCTURED_OUTPUT":
+        return "The AI provider returned a response that did not match the required format.";
+      case "PROVIDER_ERROR":
+        return "The AI provider returned an error that could not be classified safely.";
+      default:
+        return "The AI provider could not complete this request.";
+    }
+  }
+  if (error instanceof AgentToolError && error.code === "TOOL_TIMEOUT") {
+    return "Reading the approved files timed out.";
+  }
+  if (error instanceof AgentToolError && error.code === "TOOL_UNAVAILABLE") {
+    return "The approved files could not be read.";
+  }
+  if (error instanceof Error && error.message === "INVALID_CHECKPOINT") {
+    return "A saved batch checkpoint was invalid and could not be resumed.";
+  }
+  return "The task could not be completed.";
+}
+
+function priorAttemptDiagnostics(value: Prisma.JsonValue | null): OpenRouterRequestAttempt[] {
+  if (value === null) return [];
+  const parsed = AttemptDiagnosticsSchema.safeParse(value);
+  if (!parsed.success) throw new AgentOutputError("INVALID_FAILURE_DIAGNOSTICS");
+  return parsed.data.attempts.map(({ requestContext, ...attempt }) =>
+    requestContext === undefined
+      ? attempt
+      : { ...attempt, requestContext },
+  );
+}
+
+function diagnosticsJson(attempts: readonly OpenRouterRequestAttempt[]): Prisma.InputJsonObject {
+  return toInputJsonObject({ attempts: attempts.slice(-25) });
 }
 
 export interface AgentQuota {
@@ -69,6 +143,47 @@ type StoredTask = NonNullable<
 type StoredExecution = NonNullable<
   Awaited<ReturnType<AgentRepositoryContract["findById"]>>
 >;
+const OpenRouterRequestAttemptSchema = z
+  .object({
+    schemaName: z.string().max(100),
+    attemptNumber: z.number().int().positive(),
+    dataCollection: z.enum(["deny", "allow"]),
+    zdr: z.boolean(),
+    requireParameters: z.literal(true),
+    httpStatus: z.number().int().min(100).max(599).nullable(),
+    durationMs: z.number().int().nonnegative(),
+    inputBytes: z.number().int().nonnegative(),
+    timedOut: z.boolean(),
+    safeReason: z.enum([
+      "NO_ENDPOINTS_MATCHING_DATA_POLICY",
+      "INSUFFICIENT_CREDITS",
+      "AUTHENTICATION_REJECTED",
+      "STRUCTURED_OUTPUT_REJECTED",
+      "MODEL_REJECTED",
+      "RATE_LIMITED",
+      "PROVIDER_ERROR",
+      "REQUEST_TIMEOUT",
+      "NETWORK_ERROR",
+      "INVALID_PROVIDER_RESPONSE",
+      "INVALID_STRUCTURED_OUTPUT",
+      "OK",
+    ]),
+    requestContext: z
+      .object({
+        executionId: z.string().uuid(),
+        taskId: z.string().uuid(),
+        agentId: z.string().max(40),
+        batchNumber: z.number().int().positive(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+const AttemptDiagnosticsSchema = z
+  .object({
+    attempts: z.array(OpenRouterRequestAttemptSchema).max(25),
+  })
+  .strict();
 
 const TERMINAL_TASK_STATUSES = new Set<string>([
   "succeeded",
@@ -87,6 +202,17 @@ function isTerminalExecution(status: string): boolean {
 }
 
 function errorCode(error: unknown): string {
+  if (error instanceof AgentQuotaError) return error.code;
+  if (error instanceof OpenRouterQuotaLimitError) {
+    switch (error.limitScope) {
+      case "perMinute":
+        return "AI_RATE_LIMIT_REACHED";
+      case "perUtcDay":
+        return "AI_DAILY_LIMIT_REACHED";
+      case "perExecution":
+        return "AI_CALL_LIMIT_REACHED";
+    }
+  }
   if (error instanceof OpenRouterError) {
     if (error.code === "PROVIDER_RATE_LIMITED") return "PROVIDER_RATE_LIMITED";
     if (error.code === "INVALID_STRUCTURED_OUTPUT") return "INVALID_MODEL_OUTPUT";
@@ -188,6 +314,9 @@ async function runAgent(
   tasks: readonly StoredTask[],
   dependencies: AgentOrchestratorDependencies,
   beforeRequest: () => Promise<void>,
+  checkpoint: unknown,
+  onCheckpoint: (checkpoint: unknown) => Promise<void>,
+  onRequestAttempt: (attempt: OpenRouterRequestAttempt) => void,
 ): Promise<unknown> {
   const context: AgentToolContext = {
     userId: execution.createdById,
@@ -204,9 +333,18 @@ async function runAgent(
         tools: dependencies.tools,
         model: dependencies.model,
         beforeRequest,
+        checkpoint,
+        onCheckpoint,
+        onRequestAttempt,
       });
     case "response":
-      return runResponseAgent(input, agent, dependencies.model, beforeRequest);
+      return runResponseAgent(input, agent, dependencies.model, beforeRequest, {
+        executionId: execution.id,
+        taskId: task.id,
+        checkpoint,
+        onCheckpoint,
+        onRequestAttempt,
+      });
     case "reporting":
       return runReportingAgent(
         input,
@@ -263,38 +401,33 @@ async function executeTask(
   ) {
     return;
   }
-  let agent: RegisteredAgent;
-  try {
-    agent = requireEnabledAgent(dependencies.agents, task.agentId);
-  } catch (error) {
-    await dependencies.repository.markTaskFailed(
+  const attemptDiagnostics = priorAttemptDiagnostics(task.failureDetails);
+  const markFailed = (error: unknown) =>
+    dependencies.repository.markTaskFailed(
       context,
       execution.id,
       task.id,
       errorCode(error),
+      failureReason(error),
+      diagnosticsJson(attemptDiagnostics),
     );
+  let agent: RegisteredAgent;
+  try {
+    agent = requireEnabledAgent(dependencies.agents, task.agentId);
+  } catch (error) {
+    await markFailed(error);
     return;
   }
   let input: unknown;
   try {
     input = buildTaskInput(task, execution, tasks);
   } catch (error) {
-    await dependencies.repository.markTaskFailed(
-      context,
-      execution.id,
-      task.id,
-      errorCode(error),
-    );
+    await markFailed(error);
     return;
   }
   const parsedInput = agent.inputSchema.safeParse(input);
   if (!parsedInput.success) {
-    await dependencies.repository.markTaskFailed(
-      context,
-      execution.id,
-      task.id,
-      "INVALID_AGENT_INPUT",
-    );
+    await markFailed(new AgentOutputError("INVALID_AGENT_INPUT"));
     return;
   }
   await dependencies.repository.updateTaskInput(
@@ -311,8 +444,31 @@ async function executeTask(
       AGENT_LIMITS.maxAiCallsPerExecution,
     );
     if (!recorded) {
-      throw new OpenRouterError("PROVIDER_RATE_LIMITED", 429, "RATE_LIMITED");
+      throw new AgentQuotaError();
     }
+  };
+  let checkpoint: unknown = task.checkpoint;
+  const onCheckpoint = async (value: unknown): Promise<void> => {
+    const saved = await dependencies.repository.saveTaskCheckpoint(
+      context,
+      execution.id,
+      task.id,
+      toInputJsonObject(value),
+    );
+    if (saved.count !== 1) throw new Error("AGENT_TASK_CHECKPOINT_SAVE_FAILED");
+    checkpoint = value;
+  };
+  const onRequestAttempt = (attempt: OpenRouterRequestAttempt): void => {
+    attemptDiagnostics.push(attempt);
+    workerLogger.info(
+      {
+        executionId: execution.id,
+        taskId: task.id,
+        agentId: task.agentId,
+        ...attempt,
+      },
+      "OpenRouter agent request attempt",
+    );
   };
 
   for (
@@ -329,6 +485,9 @@ async function executeTask(
         tasks,
         dependencies,
         beforeRequest,
+        checkpoint,
+        onCheckpoint,
+        onRequestAttempt,
       );
       const validatedOutput = agent.outputSchema.parse(output);
       await dependencies.repository.markTaskSucceeded(
@@ -348,10 +507,15 @@ async function executeTask(
       if (
         retryable &&
         attempt < AGENT_LIMITS.maxRetriesPerTask &&
-        (await dependencies.repository.markTaskRetry(context, execution.id, task.id))
-          .count === 1
+        (await dependencies.repository.markTaskRetry(
+          context,
+          execution.id,
+          task.id,
+          failureReason(error),
+          diagnosticsJson(attemptDiagnostics),
+        )).count === 1
       ) {
-        await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** attempt));
+        await new Promise((resolve) => setTimeout(resolve, 1_000 * 2 ** attempt));
         const reclaimed = await dependencies.repository.markTaskRunning(
           context,
           execution.id,
@@ -367,15 +531,12 @@ async function executeTask(
           taskId: task.id,
           agentId: task.agentId,
           errorCode: code,
+          failureReason: failureReason(error),
+          attempts: attemptDiagnostics,
         },
         "Agent task failed",
       );
-      await dependencies.repository.markTaskFailed(
-        context,
-        execution.id,
-        task.id,
-        code,
-      );
+      await markFailed(error);
       return;
     }
   }
@@ -402,23 +563,7 @@ export function createAgentOrchestrator(dependencies: AgentOrchestratorDependenc
       if (execution.tasks.length === 0) {
         const planningStartedAt = performance.now();
         try {
-          const beforeRequest = async (): Promise<void> => {
-            await dependencies.quota.reserve(execution.id);
-            const recorded = await dependencies.repository.recordAiCall(
-              context,
-              execution.id,
-              AGENT_LIMITS.maxAiCallsPerExecution,
-            );
-            if (!recorded) {
-              throw new OpenRouterError("PROVIDER_RATE_LIMITED", 429, "RATE_LIMITED");
-            }
-          };
-          const plan = await planAgentGoal(
-            execution.goal,
-            dependencies.model,
-            dependencies.agents,
-            beforeRequest,
-          );
+          const plan = createSupportAnalysisPlan(dependencies.agents);
           const saved = await dependencies.repository.savePlanAndTasks(
             context,
             execution.id,
@@ -433,15 +578,8 @@ export function createAgentOrchestrator(dependencies: AgentOrchestratorDependenc
               executionId: execution.id,
               errorCode: code,
               planningDurationMs: Math.round(performance.now() - planningStartedAt),
-              ...(error instanceof OpenRouterError
-                ? {
-                    providerHttpStatus: error.httpStatus ?? null,
-                    providerFailureReason: error.providerReason ?? null,
-                    providerMessage: error.message,
-                  }
-                : {}),
             },
-            "Agent plan generation failed",
+            "Fixed agent plan creation failed",
           );
           await dependencies.repository.finishExecution(
             context,

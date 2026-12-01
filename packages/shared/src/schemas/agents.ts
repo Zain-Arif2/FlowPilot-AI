@@ -5,7 +5,7 @@ export const AGENT_LIMITS = {
   maxPlanTasks: 4,
   maxDependencyDepth: 3,
   maxRetriesPerTask: 1,
-  maxAiCallsPerExecution: 8,
+  maxAiCallsPerExecution: 12,
 } as const;
 
 export const AgentIdSchema = z.enum(["research", "response", "reporting"]);
@@ -105,6 +105,7 @@ export const ResponseOutputSchema = z
         z
           .object({
             complaintSourceId: UuidSchema,
+            complaintItemId: z.string().trim().min(1).max(80),
             content: z.string().trim().min(1).max(10_000),
             evidenceSourceIds: z.array(UuidSchema).max(20),
             unsupportedClaims: z.array(z.string().trim().min(1).max(500)).max(20),
@@ -112,15 +113,23 @@ export const ResponseOutputSchema = z
           .strict(),
       )
       .max(10),
+    needsHumanItemIds: z.array(z.string().trim().min(1).max(80)).max(10).default([]),
   })
   .strict()
   .superRefine((output, context) => {
-    const sourceIds = output.drafts.map((draft) => draft.complaintSourceId);
-    if (new Set(sourceIds).size !== sourceIds.length) {
+    const itemIds = output.drafts.map((draft) => draft.complaintItemId);
+    if (new Set(itemIds).size !== itemIds.length) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["drafts"],
-        message: "Only one draft is allowed for each complaint source.",
+        message: "Only one draft is allowed for each complaint item.",
+      });
+    }
+    if (new Set(output.needsHumanItemIds).size !== output.needsHumanItemIds.length) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["needsHumanItemIds"],
+        message: "Human-review complaint items must be unique.",
       });
     }
   });
@@ -148,6 +157,7 @@ export const AgentTaskHandoffSchema = z
     status: AgentTaskStatusSchema,
     output: AgentTaskOutputSchema,
     errorCode: z.string().max(80).nullable(),
+    failureReason: z.string().max(240).nullable().default(null),
     retryCount: z.number().int().min(0).max(1),
     dependencyIds: z.array(UuidSchema).max(AGENT_LIMITS.maxPlanTasks),
   })

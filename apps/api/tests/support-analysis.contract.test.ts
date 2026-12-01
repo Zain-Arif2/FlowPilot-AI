@@ -51,6 +51,7 @@ function createTestApp(role: WorkspaceMemberRole = "admin") {
     faqDocumentId: faqId,
     status: "queued" as const,
     errorCode: null,
+    aiCallCount: 0,
     plan: null,
     tasks: [],
     report: null,

@@ -7,12 +7,30 @@ export const OPENROUTER_CALL_LIMITS = {
   perUtcDay: 50,
 } as const;
 
+export type OpenRouterQuotaLimitScope =
+  | "perMinute"
+  | "perUtcDay"
+  | "perExecution";
+
+export class OpenRouterQuotaLimitError extends OpenRouterError {
+  constructor(readonly limitScope: OpenRouterQuotaLimitScope) {
+    super("PROVIDER_RATE_LIMITED", 429, "RATE_LIMITED");
+    this.name = "OpenRouterQuotaLimitError";
+  }
+}
+
 const RESERVE_CALL_SCRIPT = `
 local minuteCount = tonumber(redis.call('GET', KEYS[1]) or '0')
 local dailyCount = tonumber(redis.call('GET', KEYS[2]) or '0')
 local executionCount = tonumber(redis.call('GET', KEYS[3]) or '0')
-if minuteCount >= tonumber(ARGV[1]) or dailyCount >= tonumber(ARGV[2]) or executionCount >= tonumber(ARGV[3]) then
-  return 0
+if minuteCount >= tonumber(ARGV[1]) then
+  return -1
+end
+if dailyCount >= tonumber(ARGV[2]) then
+  return -2
+end
+if executionCount >= tonumber(ARGV[3]) then
+  return -3
 end
 for index = 1, 3 do
   local count = redis.call('INCR', KEYS[index])
@@ -36,8 +54,17 @@ export interface OpenRouterQuotaOptions {
   readonly perExecutionLimit?: number;
 }
 
-function rateLimitedError(): OpenRouterError {
-  return new OpenRouterError("PROVIDER_RATE_LIMITED", 429, "RATE_LIMITED");
+function quotaLimitError(result: number): OpenRouterQuotaLimitError {
+  switch (result) {
+    case -1:
+      return new OpenRouterQuotaLimitError("perMinute");
+    case -2:
+      return new OpenRouterQuotaLimitError("perUtcDay");
+    case -3:
+      return new OpenRouterQuotaLimitError("perExecution");
+    default:
+      throw new Error("OPENROUTER_QUOTA_RESERVATION_FAILED");
+  }
 }
 
 export function createOpenRouterQuota(
@@ -80,7 +107,8 @@ export function createOpenRouterQuota(
         "172800",
         "172800",
       );
-      if (Number(result) !== 1) throw rateLimitedError();
+      const reservationResult = Number(result);
+      if (reservationResult !== 1) throw quotaLimitError(reservationResult);
     },
   };
 }

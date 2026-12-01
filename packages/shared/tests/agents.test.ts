@@ -104,7 +104,7 @@ describe("agent contracts", () => {
       maxPlanTasks: 4,
       maxDependencyDepth: 3,
       maxRetriesPerTask: 1,
-      maxAiCallsPerExecution: 8,
+      maxAiCallsPerExecution: 12,
     });
   });
 

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Prisma, PrismaClient } from "@prisma/client";
+import { Prisma, type PrismaClient } from "@prisma/client";
 import type { AgentPlan } from "@flowpilot/shared";
 import type { TenantContext } from "../tenant-transaction.js";
 import { withTenantTransaction } from "../tenant-transaction.js";
@@ -170,6 +170,25 @@ export function createAgentRepository(client: PrismaClient) {
       );
     },
 
+    saveTaskCheckpoint(
+      context: TenantContext,
+      executionId: string,
+      taskId: string,
+      checkpoint: Prisma.InputJsonValue,
+    ) {
+      return withTenantTransaction(client, context, (transaction) =>
+        transaction.agentTask.updateMany({
+          where: {
+            id: taskId,
+            executionId,
+            workspaceId: context.workspaceId,
+            status: "running",
+          },
+          data: { checkpoint },
+        }),
+      );
+    },
+
     markTaskSucceeded(
       context: TenantContext,
       executionId: string,
@@ -184,12 +203,25 @@ export function createAgentRepository(client: PrismaClient) {
             workspaceId: context.workspaceId,
             status: "running",
           },
-          data: { status: "succeeded", output, errorCode: null },
+          data: {
+            status: "succeeded",
+            output,
+            checkpoint: Prisma.DbNull,
+            errorCode: null,
+            failureReason: null,
+            failureDetails: Prisma.DbNull,
+          },
         }),
       );
     },
 
-    markTaskRetry(context: TenantContext, executionId: string, taskId: string) {
+    markTaskRetry(
+      context: TenantContext,
+      executionId: string,
+      taskId: string,
+      failureReason: string,
+      failureDetails: Prisma.InputJsonValue,
+    ) {
       return withTenantTransaction(client, context, (transaction) =>
         transaction.agentTask.updateMany({
           where: {
@@ -199,7 +231,12 @@ export function createAgentRepository(client: PrismaClient) {
             status: "running",
             retryCount: { lt: 1 },
           },
-          data: { status: "pending", retryCount: { increment: 1 } },
+          data: {
+            status: "pending",
+            retryCount: { increment: 1 },
+            failureReason,
+            failureDetails,
+          },
         }),
       );
     },
@@ -209,6 +246,8 @@ export function createAgentRepository(client: PrismaClient) {
       executionId: string,
       taskId: string,
       errorCode: string,
+      failureReason: string,
+      failureDetails: Prisma.InputJsonValue,
     ) {
       return withTenantTransaction(client, context, (transaction) =>
         transaction.agentTask.updateMany({
@@ -217,7 +256,7 @@ export function createAgentRepository(client: PrismaClient) {
             executionId,
             workspaceId: context.workspaceId,
           },
-          data: { status: "failed", errorCode },
+          data: { status: "failed", errorCode, failureReason, failureDetails },
         }),
       );
     },

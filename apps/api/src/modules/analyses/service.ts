@@ -28,6 +28,7 @@ function toReplyDraft(draft: DraftRecord): ReplyDraftDto {
   return ReplyDraftSchema.parse({
     id: draft.id,
     complaintDocumentId: draft.complaintSource.documentId,
+    complaintItemId: draft.complaintItemId,
     content: draft.content,
     evidence: ReplyEvidenceSchema.array().parse(draft.evidence),
     unsupportedClaims: draft.unsupportedClaims,
@@ -82,11 +83,13 @@ function toSupportAnalysis(analysis: AnalysisRecord): SupportAnalysisDto {
         : AgentPlanSchema.parse(analysis.agentExecution.plan),
     status: analysis.status,
     errorCode: analysis.errorCode,
+    aiCallCount: analysis.agentExecution.aiCallCount,
     tasks: analysis.agentExecution.tasks.map((task) => ({
       id: task.id,
       agentId: task.agentId,
       status: task.status,
       errorCode: task.errorCode,
+      failureReason: task.failureReason,
       createdAt: task.createdAt.toISOString(),
       updatedAt: task.updatedAt.toISOString(),
     })),
@@ -95,6 +98,7 @@ function toSupportAnalysis(analysis: AnalysisRecord): SupportAnalysisDto {
       ReplyDraftSchema.parse({
         id: draft.id,
         complaintDocumentId: complaintDocumentId(draft.complaintSourceId),
+        complaintItemId: draft.complaintItemId,
         content: draft.content,
         evidence: ReplyEvidenceSchema.array().parse(draft.evidence),
         unsupportedClaims: draft.unsupportedClaims,

@@ -44,6 +44,7 @@ export const SupportAnalysisTaskSchema = z
     agentId: AgentIdSchema,
     status: AgentTaskStatusSchema,
     errorCode: z.string().max(80).nullable(),
+    failureReason: z.string().max(240).nullable().default(null),
     createdAt: z.string().datetime().optional(),
     updatedAt: z.string().datetime().optional(),
   })
@@ -93,6 +94,7 @@ export const ReplyDraftSchema = z
   .object({
     id: UuidSchema,
     complaintDocumentId: UuidSchema,
+    complaintItemId: z.string().trim().min(1).max(80).nullable().optional(),
     content: z.string().trim().min(1).max(10_000),
     evidence: z.array(ReplyEvidenceSchema).max(20),
     unsupportedClaims: z.array(z.string().trim().min(1).max(500)).max(20),
@@ -112,6 +114,7 @@ export const SupportAnalysisSchema = z
     plan: AgentPlanSchema.nullable(),
     status: SupportAnalysisStatusSchema,
     errorCode: z.string().max(80).nullable(),
+    aiCallCount: z.number().int().nonnegative().default(0),
     tasks: z.array(SupportAnalysisTaskSchema).max(4),
     report: SupportReportSchema.nullable(),
     drafts: z.array(ReplyDraftSchema).max(10),

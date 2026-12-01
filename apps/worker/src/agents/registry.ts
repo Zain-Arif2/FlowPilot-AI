@@ -150,12 +150,14 @@ const definitions: readonly RegisteredAgent[] = [
             additionalProperties: false,
             required: [
               "complaintSourceId",
+              "complaintItemId",
               "content",
               "evidenceSourceIds",
               "unsupportedClaims",
             ],
             properties: {
               complaintSourceId: { type: "string", format: "uuid" },
+              complaintItemId: { type: "string", minLength: 1, maxLength: 80 },
               content: { type: "string", minLength: 1, maxLength: 10_000 },
               evidenceSourceIds: {
                 type: "array",

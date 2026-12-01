@@ -276,6 +276,7 @@ export function createSupportAnalysisRepository(client: PrismaClient) {
         readonly report: SupportReport;
         readonly drafts: readonly {
           readonly complaintSourceId: string;
+          readonly complaintItemId: string;
           readonly content: string;
           readonly evidenceSourceIds: readonly string[];
           readonly unsupportedClaims: readonly string[];
@@ -359,6 +360,7 @@ export function createSupportAnalysisRepository(client: PrismaClient) {
                 workspaceId: context.workspaceId,
                 analysisId: analysis.id,
                 complaintSourceId: draft.complaintSourceId,
+                complaintItemId: draft.complaintItemId,
                 ...draftData,
               },
             });

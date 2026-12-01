@@ -48,6 +48,7 @@ function toStatusResponse(
       status: task.status,
       output: task.output,
       errorCode: task.errorCode,
+      failureReason: task.failureReason,
       retryCount: task.retryCount,
       dependencyIds: task.dependencies.map((dependency) => dependency.dependsOnTaskId),
     })),

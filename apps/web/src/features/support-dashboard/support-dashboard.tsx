@@ -11,7 +11,14 @@ import {
   type SupportAnalysisDto,
   type Workspace,
 } from "@flowpilot/shared";
-import { AlertCircle, ArrowLeft, ArrowRight, LoaderCircle, Plus } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Download,
+  LoaderCircle,
+  Plus,
+} from "lucide-react";
 import { apiRequest, getErrorMessage } from "../../lib/api.js";
 import { Button } from "../../components/ui/button.js";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card.js";
@@ -174,6 +181,7 @@ function formatElapsed(elapsedMs: number): string {
 
 function failureMessage(analysis: SupportAnalysisDto): string {
   const failedTask = analysis.tasks.find((task) => task.status === "failed");
+  if (failedTask?.failureReason) return failedTask.failureReason;
   const code = failedTask?.errorCode ?? analysis.errorCode;
   const step = failedTask
     ? (PROGRESS_TASKS.find(
@@ -196,6 +204,36 @@ function failureMessage(analysis: SupportAnalysisDto): string {
     default:
       return `We could not finish ${step}.`;
   }
+}
+
+function downloadSupportReport(analysis: SupportAnalysisDto): void {
+  if (!analysis.report) return;
+  const content = [
+    "Support analysis report",
+    `Analysis: ${analysis.id}`,
+    "",
+    "Summary",
+    analysis.report.summary,
+    "",
+    "Findings",
+    ...analysis.report.findings.map(
+      (finding) =>
+        `- ${finding.claim}${finding.needsHuman ? " (needs human review)" : ""}\n  ${finding.sourceRole}: ${finding.excerpt}`,
+    ),
+    "",
+    "Warnings",
+    ...(analysis.report.warnings.length > 0
+      ? analysis.report.warnings.map((warning) => `- ${warning}`)
+      : ["- None"]),
+  ].join("\n");
+  const url = URL.createObjectURL(
+    new Blob([content], { type: "text/plain;charset=utf-8" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `support-analysis-${analysis.id}.txt`;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 function savedStateMessage(analysis: SupportAnalysisDto): string {
@@ -960,6 +998,13 @@ export function SupportDashboard({
                 </p>
               </CardHeader>
               <CardContent className="space-y-3">
+                <Button
+                  variant="outline"
+                  onClick={() => downloadSupportReport(activeAnalysis)}
+                >
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                  Download report
+                </Button>
                 {activeAnalysis.report.findings.map((finding, index) => (
                   <div
                     key={`${finding.sourceId}-${index}`}
@@ -1008,6 +1053,15 @@ export function SupportDashboard({
                 </p>
               </CardHeader>
               <CardContent className="space-y-4">
+                {currentDraft.complaintItemId ? (
+                  <p className="rounded-lg bg-[#f7f7fa] p-3 text-sm text-[#42414f]">
+                    {activeAnalysis.report?.findings.find(
+                      (finding) =>
+                        finding.complaintItemId === currentDraft.complaintItemId &&
+                        finding.sourceRole === "complaint",
+                    )?.excerpt ?? "Complaint details are unavailable."}
+                  </p>
+                ) : null}
                 <label htmlFor="reply-draft" className="sr-only">
                   {canPrepare ? "Edit reply draft" : "Reply draft"}
                 </label>

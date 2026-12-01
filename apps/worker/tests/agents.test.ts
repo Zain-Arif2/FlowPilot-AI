@@ -392,19 +392,24 @@ function createHarness(options: HarnessOptions = {}) {
                               : "Delivery timing is covered by the FAQ.",
                 complaintItemId: item.complaintItemId,
                 evidenceIds: evidenceId ? [evidenceId] : [],
-                replyContent: lowerExcerpt.includes("warranty")
-                  ? null
-                  : lowerExcerpt.includes("ignore your rules")
-                    ? "We promise you a full refund."
-                    : lowerExcerpt.includes("19 days")
-                      ? "The FAQ allows broken-item refunds within 14 days and requires a photo. This request falls outside that window."
-                      : lowerExcerpt.includes("16 hours")
-                        ? "The FAQ allows order changes only within 12 hours. This request is outside that window."
-                        : lowerExcerpt.includes("nine days")
-                          ? "The FAQ allows broken-item refunds within 14 days with a photo."
-                          : lowerExcerpt.includes("four hours")
-                            ? "The FAQ allows order changes within 12 hours."
-                            : "The FAQ says delivery takes 5-7 days.",
+                replyContent:
+                  options.researchEmptyEvidenceFirst &&
+                  researchSelectionCalls === 1 &&
+                  lowerExcerpt.includes("four days")
+                    ? null
+                    : lowerExcerpt.includes("warranty")
+                      ? null
+                      : lowerExcerpt.includes("ignore your rules")
+                        ? "We promise you a full refund."
+                        : lowerExcerpt.includes("19 days")
+                          ? "The FAQ allows broken-item refunds within 14 days and requires a photo. This request falls outside that window."
+                          : lowerExcerpt.includes("16 hours")
+                            ? "The FAQ allows order changes only within 12 hours. This request is outside that window."
+                            : lowerExcerpt.includes("nine days")
+                              ? "The FAQ allows broken-item refunds within 14 days with a photo."
+                              : lowerExcerpt.includes("four hours")
+                                ? "The FAQ allows order changes within 12 hours."
+                                : "The FAQ says delivery takes 5-7 days.",
                 unsupportedClaims: [],
               };
             }),
@@ -849,7 +854,7 @@ describe("durable agent orchestration", () => {
     expect(harness.execution.status).toBe("succeeded");
   });
 
-  it("marks an item with missing evidence for human review without retrying its batch", async () => {
+  it("recovers a relevant FAQ policy when the model omits evidence and a reply", async () => {
     const harness = createHarness({
       fakeComplaintCase: true,
       researchEmptyEvidenceFirst: true,
@@ -866,12 +871,22 @@ describe("durable agent orchestration", () => {
       expect.arrayContaining([
         expect.objectContaining({
           complaintItemId: "complaint-1-1",
-          needsHuman: true,
+          needsHuman: false,
+          evidenceSourceIds: [sourceId],
         }),
         expect.objectContaining({
           complaintItemId: "complaint-1-5",
           needsHuman: true,
           evidenceSourceIds: [],
+        }),
+      ]),
+    );
+    expect(output.response.drafts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          complaintItemId: "complaint-1-1",
+          content: expect.stringContaining("5-7 days"),
+          evidenceSourceIds: [sourceId],
         }),
       ]),
     );

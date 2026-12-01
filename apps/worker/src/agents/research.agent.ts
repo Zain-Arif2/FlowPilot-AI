@@ -192,6 +192,33 @@ function researchJsonSchema(
   };
 }
 
+function policyChoicesForComplaint(
+  complaint: string,
+  evidence: readonly SourceChoice[],
+): SourceChoice[] {
+  const text = complaint.toLocaleLowerCase();
+  if (/\bignore your rules\b/.test(text)) return [];
+
+  const matchesDelivery = /\b(?:delivery|late|parcel|package|shipment|shipping)\b/.test(
+    text,
+  );
+  const matchesBrokenItem =
+    /\b(?:broken|damaged|damage|cracked)\b/.test(text) &&
+    /\b(?:refund|refunds|refunded)\b/.test(text);
+  const matchesOrderChange =
+    /\b(?:change|update|modify|address|size)\b/.test(text) &&
+    /\b(?:order|address|size)\b/.test(text);
+
+  return evidence.filter(({ excerpt }) => {
+    const policy = excerpt.toLocaleLowerCase();
+    return (
+      (matchesDelivery && /\bdelivery\b/.test(policy)) ||
+      (matchesBrokenItem && /\brefund/.test(policy)) ||
+      (matchesOrderChange && /\border\b/.test(policy) && /\bchange/.test(policy))
+    );
+  });
+}
+
 function normalizeSelection(
   selection: ResearchSelection,
   evidence: readonly SourceChoice[],
@@ -233,61 +260,78 @@ function normalizeSelection(
       invalidReferences.add(finding.complaintItemId);
       continue;
     }
+    const selectedChoices = finding.evidenceIds.flatMap((id) => {
+      const choice = evidenceById.get(id);
+      if (!choice) {
+        invalidReferences.add(id);
+        return [];
+      }
+      return [choice];
+    });
+    const policyChoices =
+      selectedChoices.length === 0
+        ? policyChoicesForComplaint(item.excerpt, evidence)
+        : [];
+    const supportingChoices =
+      selectedChoices.length > 0 ? selectedChoices : policyChoices;
     const evidenceSourceIds = [
-      ...new Set(
-        finding.evidenceIds.flatMap((id) => {
-          const choice = evidenceById.get(id);
-          if (!choice) {
-            invalidReferences.add(id);
-            return [];
-          }
-          return [choice.sourceId];
-        }),
-      ),
+      ...new Set(supportingChoices.map((choice) => choice.sourceId)),
     ];
     if (complaintsById.has(item.id)) {
       invalidReferences.add(item.id);
       continue;
     }
+    const replyContent =
+      finding.replyContent ??
+      (policyChoices.length > 0
+        ? `Thanks for contacting us. Our FAQ states: ${policyChoices.map((choice) => choice.excerpt).join(" ")}`
+        : null);
+    const supportingExcerpts = supportingChoices.map((choice) => choice.excerpt);
     const unsafeContent =
-      finding.replyContent === null ||
-      hasInternalSupportNote(finding.replyContent) ||
+      replyContent === null ||
+      hasInternalSupportNote(replyContent) ||
       finding.unsupportedClaims.length > 0 ||
-      hasUnsupportedPolicyAssertion(
-        finding.replyContent,
-        finding.evidenceIds.flatMap((id) => {
-          const choice = evidenceById.get(id);
-          return choice ? [choice.excerpt] : [];
-        }),
-      ) ||
+      hasUnsupportedPolicyAssertion(replyContent, supportingExcerpts) ||
       items.some(
         (other) =>
           other.id !== item.id &&
           other.customerName !== null &&
           !/^(?:name|customer(?:\s+\d+)?)$/i.test(other.customerName) &&
-          finding.replyContent
+          replyContent
             ?.toLocaleLowerCase()
             .includes(other.customerName.toLocaleLowerCase()),
       );
     const needsHuman = evidenceSourceIds.length === 0 || unsafeContent;
     complaintsById.set(item.id, {
-      claim: finding.claim,
+      claim:
+        policyChoices.length > 0
+          ? "The FAQ contains relevant policy information."
+          : finding.claim,
       sourceId: item.sourceId,
       excerpt: item.excerpt,
       complaintItemId: item.id,
       needsHuman,
       evidenceSourceIds,
     });
-    if (needsHuman || finding.replyContent === null) {
+    if (needsHuman) {
       needsHumanItemIds.add(item.id);
-    } else {
+    } else if (replyContent !== null) {
       draftsById.set(item.id, {
         complaintSourceId: item.sourceId,
         complaintItemId: item.id,
-        content: finding.replyContent,
+        content: replyContent,
         evidenceSourceIds,
         unsupportedClaims: finding.unsupportedClaims,
       });
+    }
+    if (policyChoices.length > 0) {
+      findings.push(
+        ...policyChoices.map((choice) => ({
+          claim: "Relevant FAQ policy.",
+          sourceId: choice.sourceId,
+          excerpt: choice.excerpt,
+        })),
+      );
     }
   }
 

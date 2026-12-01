@@ -1,11 +1,8 @@
 import { spawn } from "node:child_process";
 import { findAvailablePort, localOriginForPort } from "./dev-ports.mjs";
+import { loadDevEnvironment } from "./dev-env.mjs";
 
-try {
-  process.loadEnvFile();
-} catch (error) {
-  if (error?.code !== "ENOENT") throw error;
-}
+loadDevEnvironment();
 
 function configuredPort(name, fallback) {
   const port = Number(process.env[name] ?? fallback);

@@ -15,6 +15,7 @@ import { createReportRouter } from "./modules/reports/routes.js";
 import { createApprovalRouter } from "./modules/approvals/routes.js";
 import { createAgentExecutionRouter } from "./modules/agent-executions/routes.js";
 import { createSupportAnalysisRouter } from "./modules/analyses/routes.js";
+import { createRestaurantReviewRouter } from "./modules/restaurant-reviews/routes.js";
 import { apiLogger } from "./middleware/logger.js";
 import type {
   ApprovalService,
@@ -27,6 +28,7 @@ import type {
   WorkflowService,
   WorkspaceService,
 } from "./services/contracts.js";
+import type { RestaurantReviewService } from "./modules/restaurant-reviews/service.js";
 
 export interface ApiServices {
   readonly auth: AuthService;
@@ -38,6 +40,7 @@ export interface ApiServices {
   readonly approvals?: ApprovalService;
   readonly agentExecutions?: AgentExecutionService;
   readonly supportAnalyses?: SupportAnalysisService;
+  readonly restaurantReviews?: RestaurantReviewService;
   readonly rateLimiter?: RequestHandler;
   readonly checkReadiness?: () => Promise<void>;
 }
@@ -135,6 +138,16 @@ export function createApp(
         "/workspaces",
         createSupportAnalysisRouter(
           services.supportAnalyses,
+          services.workspaces,
+          authenticate,
+        ),
+      );
+    }
+    if (services.restaurantReviews) {
+      api.use(
+        "/workspaces",
+        createRestaurantReviewRouter(
+          services.restaurantReviews,
           services.workspaces,
           authenticate,
         ),

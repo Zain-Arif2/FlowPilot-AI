@@ -7,6 +7,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
+import { useRouter } from "next/navigation";
 import {
   WorkspaceListSchema,
   WorkspaceSchema,
@@ -36,11 +37,13 @@ import { WorkflowBuilderView } from "../workflow-builder/workflow-builder-view.j
 import { SupportDashboard } from "../support-dashboard/support-dashboard.js";
 import { AdvancedView } from "../support-dashboard/advanced.js";
 import { TeamPage } from "../team/team-page.js";
+import { RestaurantReviewAnalyzer } from "../restaurant-reviews/restaurant-review-analyzer.js";
 
 const RESOURCES_BY_VIEW: Record<AppView, readonly WorkspaceResourceKey[]> = {
   home: ["documents", "approvals"],
   "support-history": ["documents", "approvals"],
   team: ["approvals"],
+  reviews: [],
   advanced: ["approvals"],
   overview: ["documents", "workflows", "executions", "approvals"],
   builder: ["documents", "workflows", "reports", "approvals"],
@@ -52,19 +55,22 @@ const RESOURCES_BY_VIEW: Record<AppView, readonly WorkspaceResourceKey[]> = {
 
 export function WorkspacePanel({
   user,
+  initialView = "home",
   onLogout,
 }: {
   readonly user: User;
+  readonly initialView?: AppView;
   readonly onLogout: () => void;
 }) {
   const { notify } = useToast();
+  const router = useRouter();
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [loadingWorkspaces, setLoadingWorkspaces] = useState(true);
   const [inviteToken, setInviteToken] = useState<string | null>(null);
   const workspaceListRequest = useRef<Promise<Workspace[]> | null>(null);
 
-  const [activeView, setActiveView] = useState<AppView>("home");
+  const [activeView, setActiveView] = useState<AppView>(initialView);
   const [builderWorkflowId, setBuilderWorkflowId] = useState<string | null>(
     null,
   );
@@ -94,6 +100,25 @@ export function WorkspacePanel({
 
   useEffect(() => {
     let active = true;
+    const requestedView = new URLSearchParams(window.location.hash.slice(1)).get(
+      "view",
+    );
+    const knownViews: readonly string[] = [
+      "home",
+      "support-history",
+      "team",
+      "advanced",
+      "overview",
+      "builder",
+      "documents",
+      "workflow-history",
+      "approvals",
+      "settings",
+      "reviews",
+    ];
+    if (requestedView && knownViews.includes(requestedView)) {
+      setActiveView(requestedView as AppView);
+    }
     const invite = new URLSearchParams(window.location.hash.slice(1)).get("invite");
     if (invite && invite.length >= 40 && invite.length <= 128) {
       setInviteToken(invite);
@@ -194,6 +219,7 @@ export function WorkspacePanel({
             setBuilderProposal(null);
           }
           setActiveView(view);
+          router.push(view === "reviews" ? "/reviews" : `/app#view=${view}`);
         }}
         onSelectWorkspace={(workspaceId) => {
           setSelectedId(workspaceId);
@@ -201,6 +227,7 @@ export function WorkspacePanel({
           setBuilderWorkflowId(null);
           setBuilderProposal(null);
           setSelectedExecutionId(null);
+          router.push("/app");
         }}
         onOpenCreateWorkspace={() => setCreateDialogOpen(true)}
         onLogout={() => void handleLogout()}
@@ -312,6 +339,10 @@ export function WorkspacePanel({
                   setInviteToken(null);
                 }}
               />
+            )}
+
+            {activeView === "reviews" && (
+              <RestaurantReviewAnalyzer workspace={selectedWorkspace} />
             )}
 
             {activeView === "advanced" && (

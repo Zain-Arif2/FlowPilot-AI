@@ -10,6 +10,7 @@ import {
   Menu,
   Plus,
   ShieldCheck,
+  Star,
   UsersRound,
   Workflow,
   X,
@@ -28,6 +29,7 @@ export type AppView =
   | "documents"
   | "workflow-history"
   | "approvals"
+  | "reviews"
   | "settings";
 
 interface NavItem {
@@ -40,6 +42,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   { id: "home", label: "Home", icon: LayoutDashboard },
   { id: "support-history", label: "History", icon: History },
   { id: "team", label: "Team", icon: UsersRound },
+  { id: "reviews", label: "Reviews", icon: Star },
   { id: "advanced", label: "Advanced", icon: Workflow },
 ];
 
@@ -73,11 +76,18 @@ export function AppShell({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const mobileMenuPanelRef = useRef<HTMLDivElement>(null);
 
-  const activeNav = NAV_ITEMS.find((item) => item.id === activeView) ??
+  const visibleNavItems = NAV_ITEMS.filter(
+    (item) =>
+      item.id !== "reviews" ||
+      selectedWorkspace?.role === "admin" ||
+      selectedWorkspace?.role === "member",
+  );
+  const activeNav = visibleNavItems.find((item) => item.id === activeView) ??
     {
       home: { label: "Home" },
       "support-history": { label: "History" },
       team: { label: "Team" },
+      reviews: { label: "Restaurant Review Analyzer" },
       advanced: { label: "Advanced" },
       overview: { label: "Workflow overview" },
       builder: { label: "Workflow Builder" },
@@ -220,12 +230,14 @@ export function AppShell({
         aria-label="Primary navigation"
         className="flex-1 space-y-1 overflow-y-auto px-2.5 py-3.5"
       >
-        {NAV_ITEMS.map((item) => {
+        {visibleNavItems.map((item) => {
           const Icon = item.icon;
           const isActive =
             activeView === item.id ||
             (item.id === "advanced" &&
-              !["home", "support-history", "team", "advanced"].includes(activeView));
+              !["home", "support-history", "team", "advanced", "reviews"].includes(
+                activeView,
+              ));
           return (
             <button
               key={item.id}

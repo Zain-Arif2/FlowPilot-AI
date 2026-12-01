@@ -38,6 +38,7 @@ import { createReportService } from "./modules/reports/service.js";
 import { createApprovalService } from "./modules/approvals/service.js";
 import { createAgentExecutionService } from "./modules/agent-executions/service.js";
 import { createSupportAnalysisService } from "./modules/analyses/service.js";
+import { createRestaurantReviewService } from "./modules/restaurant-reviews/service.js";
 import {
   createRateLimitMiddleware,
   createRedisRateLimitStore,
@@ -96,19 +97,20 @@ if (config.OPENROUTER_ALLOW_DATA_COLLECTION ?? false) {
     "Development-only OpenRouter data collection fallback is enabled",
   );
 }
+const openRouterClient = createOpenRouterAdapter({
+  apiKey: config.OPENROUTER_API_KEY,
+  model: config.OPENROUTER_MODEL,
+  timeoutMs: config.OPENROUTER_TIMEOUT_MS,
+  allowNonZdr: config.OPENROUTER_ALLOW_NON_ZDR ?? false,
+  allowDataCollectionFallback: config.OPENROUTER_ALLOW_DATA_COLLECTION ?? false,
+  onDataCollectionFallback: () =>
+    apiLogger.warn(
+      { model: config.OPENROUTER_MODEL, dataCollection: "allow" },
+      "Development-only OpenRouter data collection fallback used",
+    ),
+});
 const workflowProposalService = createWorkflowProposalService(
-  createOpenRouterAdapter({
-    apiKey: config.OPENROUTER_API_KEY,
-    model: config.OPENROUTER_MODEL,
-    timeoutMs: config.OPENROUTER_TIMEOUT_MS,
-    allowNonZdr: config.OPENROUTER_ALLOW_NON_ZDR ?? false,
-    allowDataCollectionFallback: config.OPENROUTER_ALLOW_DATA_COLLECTION ?? false,
-    onDataCollectionFallback: () =>
-      apiLogger.warn(
-        { model: config.OPENROUTER_MODEL, dataCollection: "allow" },
-        "Development-only OpenRouter data collection fallback used",
-      ),
-  }),
+  openRouterClient,
   createDocumentRepository(prisma),
   (proposalId) => () => openRouterQuota.reserve(proposalId),
 );
@@ -138,6 +140,9 @@ const services = {
   agentExecutions: createAgentExecutionService(createAgentRepository(prisma)),
   supportAnalyses: createSupportAnalysisService(
     createSupportAnalysisRepository(prisma),
+  ),
+  restaurantReviews: createRestaurantReviewService(openRouterClient, (requestId) =>
+    openRouterQuota.reserve(requestId),
   ),
   rateLimiter: createRateLimitMiddleware(createRedisRateLimitStore(rateLimitRedis)),
   async checkReadiness() {

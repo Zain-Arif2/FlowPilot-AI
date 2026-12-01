@@ -13,6 +13,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "demo:web": "pnpm build && pnpm --filter @flowpilot/web run start",
     "test": "node --env-file-if-exists=.env ./node_modules/vitest/vitest.mjs run",
     "test:integration": "node --env-file-if-exists=.env scripts/run-integration-tests.mjs",
     "db:generate": "pnpm --filter @flowpilot/db run db:generate",

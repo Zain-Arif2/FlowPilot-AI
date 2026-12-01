@@ -10,6 +10,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { StrictMode } from "react";
 import type {
   DocumentDto,
   ReplyDraftDto,
@@ -272,16 +273,23 @@ afterEach(() => {
 
 describe("support dashboard", () => {
   it("shows a first-time user the next action, sample option, and three steps", async () => {
-    installFetch(() => jsonResponse([]));
+    const fetchMock = installFetch(() => jsonResponse([]));
     render(
-      <SupportDashboard
-        workspace={workspace}
-        documents={[]}
-        onReload={async () => {}}
-      />,
+      <StrictMode>
+        <SupportDashboard
+          workspace={workspace}
+          documents={[]}
+          onReload={async () => {}}
+        />
+      </StrictMode>,
     );
 
     expect(await screen.findByRole("button", { name: "New Analysis" })).toBeTruthy();
+    expect(
+      fetchMock.mock.calls.filter(([url]) =>
+        String(url).endsWith("/analyses"),
+      ),
+    ).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Try sample data" })).toBeTruthy();
     expect(screen.getByText("Three simple steps")).toBeTruthy();
     expect(screen.getByText("Add files and a goal")).toBeTruthy();

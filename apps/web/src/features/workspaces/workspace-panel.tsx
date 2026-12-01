@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import {
   WorkspaceListSchema,
   WorkspaceSchema,
@@ -10,7 +16,10 @@ import {
 } from "@flowpilot/shared";
 import { AlertCircle, FolderPlus, Plus, RefreshCw } from "lucide-react";
 import { apiRequest, apiRequestVoid, getErrorMessage } from "../../lib/api.js";
-import { useWorkspaceResources } from "../../hooks/use-workspace-data.js";
+import {
+  useWorkspaceResources,
+  type WorkspaceResourceKey,
+} from "../../hooks/use-workspace-data.js";
 import { AppShell, type AppView } from "../../components/layout/app-shell.js";
 import { Button } from "../../components/ui/button.js";
 import { Dialog } from "../../components/ui/dialog.js";
@@ -28,6 +37,19 @@ import { SupportDashboard } from "../support-dashboard/support-dashboard.js";
 import { AdvancedView } from "../support-dashboard/advanced.js";
 import { TeamPage } from "../team/team-page.js";
 
+const RESOURCES_BY_VIEW: Record<AppView, readonly WorkspaceResourceKey[]> = {
+  home: ["documents", "approvals"],
+  "support-history": ["documents", "approvals"],
+  team: ["approvals"],
+  advanced: ["approvals"],
+  overview: ["documents", "workflows", "executions", "approvals"],
+  builder: ["documents", "workflows", "reports", "approvals"],
+  documents: ["documents", "reports", "approvals"],
+  "workflow-history": ["workflows", "executions", "approvals"],
+  approvals: ["approvals", "reports"],
+  settings: ["approvals"],
+};
+
 export function WorkspacePanel({
   user,
   onLogout,
@@ -40,6 +62,7 @@ export function WorkspacePanel({
   const [selectedId, setSelectedId] = useState("");
   const [loadingWorkspaces, setLoadingWorkspaces] = useState(true);
   const [inviteToken, setInviteToken] = useState<string | null>(null);
+  const workspaceListRequest = useRef<Promise<Workspace[]> | null>(null);
 
   const [activeView, setActiveView] = useState<AppView>("home");
   const [builderWorkflowId, setBuilderWorkflowId] = useState<string | null>(
@@ -64,7 +87,10 @@ export function WorkspacePanel({
   const selectedWorkspace =
     workspaces.find((workspace) => workspace.id === selectedId) ?? null;
 
-  const resources = useWorkspaceResources(selectedWorkspace?.id);
+  const resources = useWorkspaceResources(
+    selectedWorkspace?.id,
+    RESOURCES_BY_VIEW[activeView],
+  );
 
   useEffect(() => {
     let active = true;
@@ -74,13 +100,22 @@ export function WorkspacePanel({
       setActiveView("team");
       window.history.replaceState({}, "", "/app");
     }
-    apiRequest("/workspaces", WorkspaceListSchema)
+    const request =
+      workspaceListRequest.current ??
+      (workspaceListRequest.current = apiRequest(
+        "/workspaces",
+        WorkspaceListSchema,
+      ));
+    request
       .then((items) => {
         if (!active) return;
         setWorkspaces(items);
         setSelectedId(items[0]?.id ?? "");
       })
       .catch((error: unknown) => {
+        if (workspaceListRequest.current === request) {
+          workspaceListRequest.current = null;
+        }
         if (active) {
           notify({
             tone: "error",

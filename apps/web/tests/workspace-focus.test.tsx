@@ -2,6 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { StrictMode } from "react";
 import type { User } from "@flowpilot/shared";
 import { ToastProvider } from "../src/components/ui/toast.js";
 import { WorkspacePanel } from "../src/features/workspaces/workspace-panel.js";
@@ -32,14 +33,21 @@ describe("workspace creation dialog focus", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(
-      <ToastProvider>
-        <WorkspacePanel user={user} onLogout={vi.fn()} />
-      </ToastProvider>,
+      <StrictMode>
+        <ToastProvider>
+          <WorkspacePanel user={user} onLogout={vi.fn()} />
+        </ToastProvider>
+      </StrictMode>,
     );
 
     const opener = await screen.findByRole("button", {
       name: "Create workspace",
     });
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url]) => String(url) === "/api/v1/workspaces",
+      ),
+    ).toHaveLength(1);
     opener.focus();
     fireEvent.click(opener);
     const nameInput = screen.getByLabelText("Workspace name");

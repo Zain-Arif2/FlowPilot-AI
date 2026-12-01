@@ -311,6 +311,10 @@ export function SupportDashboard({
   >({});
   const [faqId, setFaqId] = useState("");
   const [loading, setLoading] = useState(true);
+  const initialAnalysesRequest = useRef<{
+    readonly workspacePath: string;
+    readonly promise: Promise<SupportAnalysisDto[]>;
+  } | null>(null);
   const [clockNow, setClockNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const [startingAnalysis, setStartingAnalysis] = useState(false);
@@ -370,11 +374,22 @@ export function SupportDashboard({
 
   useEffect(() => {
     let active = true;
-    apiRequest(`${workspacePath}/analyses`, SupportAnalysisListSchema)
+    const request =
+      initialAnalysesRequest.current?.workspacePath === workspacePath
+        ? initialAnalysesRequest.current.promise
+        : apiRequest(
+            `${workspacePath}/analyses`,
+            SupportAnalysisListSchema,
+          );
+    initialAnalysesRequest.current = { workspacePath, promise: request };
+    request
       .then((list) => {
         if (active) setAnalyses(list);
       })
       .catch((cause: unknown) => {
+        if (initialAnalysesRequest.current?.promise === request) {
+          initialAnalysesRequest.current = null;
+        }
         if (active) setError(getErrorMessage(cause));
       })
       .finally(() => {

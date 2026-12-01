@@ -17,6 +17,19 @@ if (
   );
 }
 
+function approvedDevHostname(connectionString: string): string {
+  const hostname = new URL(connectionString).hostname.toLowerCase();
+  if (!hostname.startsWith("ep-mute-rain-") || !hostname.endsWith(".neon.tech")) {
+    throw new Error(
+      "Agent isolation integration tests may only use the approved ep-mute-rain Neon dev host.",
+    );
+  }
+  return hostname;
+}
+
+approvedDevHostname(databaseUrl);
+approvedDevHostname(migrationUrl);
+
 const databaseClient = new PrismaClient({
   datasources: { db: { url: databaseUrl } },
 });
@@ -51,6 +64,12 @@ beforeAll(async () => {
     data: [
       { id: workspaceOneId, ownerId, name: "Agent isolation one" },
       { id: workspaceTwoId, ownerId, name: "Agent isolation two" },
+    ],
+  });
+  await migrationClient.workspaceMember.createMany({
+    data: [
+      { workspaceId: workspaceOneId, userId: ownerId, role: "admin" },
+      { workspaceId: workspaceTwoId, userId: ownerId, role: "admin" },
     ],
   });
   await migrationClient.agentExecution.createMany({
@@ -140,5 +159,31 @@ describe("PostgreSQL agent isolation", () => {
         },
       }),
     ).rejects.toMatchObject({ code: "P2003" });
+  });
+
+  it("accepts AI calls 1 through 12 and rejects call 13", async () => {
+    const limit = 12;
+    await migrationClient.agentExecution.update({
+      where: { id: executionOneId },
+      data: { status: "running", aiCallCount: 0 },
+    });
+    const repository = createAgentRepository(databaseClient);
+    const context = { userId: ownerId, workspaceId: workspaceOneId };
+
+    for (let callNumber = 1; callNumber <= limit; callNumber += 1) {
+      await expect(
+        repository.recordAiCall(context, executionOneId, limit),
+      ).resolves.toBe(true);
+    }
+
+    await expect(
+      repository.recordAiCall(context, executionOneId, limit),
+    ).resolves.toBe(false);
+    await expect(
+      migrationClient.agentExecution.findUniqueOrThrow({
+        where: { id: executionOneId },
+        select: { aiCallCount: true },
+      }),
+    ).resolves.toEqual({ aiCallCount: limit });
   });
 });

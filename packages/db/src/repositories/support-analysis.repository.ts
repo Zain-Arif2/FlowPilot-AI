@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { Prisma, PrismaClient } from "@prisma/client";
+import { Prisma, type PrismaClient } from "@prisma/client";
 import type { SupportAnalysisCreateRequest, SupportReport } from "@flowpilot/shared";
 import type { TenantContext } from "../tenant-transaction.js";
 import { withTenantTransaction } from "../tenant-transaction.js";
+import { measureDatabaseQuery, recordRequestTiming } from "../query-metrics.js";
 
 const SUPPORT_ANALYSIS_INCLUDE = {
   sources: {
@@ -114,7 +115,8 @@ export function createSupportAnalysisRepository(client: PrismaClient) {
           where: { id: analysisId, workspaceId: context.workspaceId },
           include: SUPPORT_ANALYSIS_INCLUDE,
         });
-        if (!created) throw new Error("Created support analysis could not be reloaded.");
+        if (!created)
+          throw new Error("Created support analysis could not be reloaded.");
         return created;
       });
     },
@@ -157,6 +159,105 @@ export function createSupportAnalysisRepository(client: PrismaClient) {
 
     findFaqTextReferences(context: TenantContext, executionId: string) {
       return findSourceTextReferences(client, context, executionId, "faq");
+    },
+
+    findAnalysisTextReferences(context: TenantContext, executionId: string) {
+      return findSourceTextReferences(client, context, executionId);
+    },
+
+    retryFailed(context: TenantContext, analysisId: string) {
+      return withTenantTransaction(client, context, async (transaction) => {
+        const analysis = await transaction.supportAnalysis.findFirst({
+          where: { id: analysisId, workspaceId: context.workspaceId },
+          include: SUPPORT_ANALYSIS_INCLUDE,
+        });
+        if (
+          !analysis ||
+          !["partial", "failed"].includes(analysis.status) ||
+          !analysis.agentExecution.tasks.some((task) => task.status === "failed")
+        ) {
+          return null;
+        }
+
+        const rerunTaskIds = new Set(
+          analysis.agentExecution.tasks
+            .filter((task) => task.status === "failed")
+            .map((task) => task.id),
+        );
+        let changed = true;
+        while (changed) {
+          changed = false;
+          for (const task of analysis.agentExecution.tasks) {
+            if (
+              !rerunTaskIds.has(task.id) &&
+              task.dependencies.some((dependency) =>
+                rerunTaskIds.has(dependency.dependsOnTaskId),
+              )
+            ) {
+              rerunTaskIds.add(task.id);
+              changed = true;
+            }
+          }
+        }
+
+        const resetIds = [...rerunTaskIds];
+        const analysisUpdated = await transaction.supportAnalysis.updateMany({
+          where: {
+            id: analysisId,
+            workspaceId: context.workspaceId,
+            status: { in: ["partial", "failed"] },
+          },
+          data: { status: "queued", errorCode: null },
+        });
+        if (analysisUpdated.count !== 1) return null;
+
+        const executionUpdated = await transaction.agentExecution.updateMany({
+          where: {
+            id: analysis.agentExecutionId,
+            workspaceId: context.workspaceId,
+            status: { in: ["partial", "failed"] },
+          },
+          data: { status: "queued", errorCode: null },
+        });
+        if (executionUpdated.count !== 1) {
+          throw new Error("The failed analysis execution could not be queued.");
+        }
+
+        await transaction.agentTask.updateMany({
+          where: {
+            id: { in: resetIds },
+            executionId: analysis.agentExecutionId,
+            workspaceId: context.workspaceId,
+            status: { in: ["failed", "blocked", "skipped", "succeeded"] },
+          },
+          data: {
+            status: "pending",
+            errorCode: null,
+            output: Prisma.DbNull,
+            retryCount: 0,
+          },
+        });
+        await transaction.supportReport.deleteMany({
+          where: { analysisId, workspaceId: context.workspaceId },
+        });
+        await transaction.outboxEvent.create({
+          data: {
+            eventKey: `support-analysis.retry:${analysis.agentExecutionId}:${randomUUID()}`,
+            eventType: "agent.start",
+            aggregateId: analysis.agentExecutionId,
+            payload: {
+              workspaceId: context.workspaceId,
+              userId: context.userId,
+              aggregateId: analysis.agentExecutionId,
+            },
+          },
+        });
+
+        return transaction.supportAnalysis.findFirst({
+          where: { id: analysisId, workspaceId: context.workspaceId },
+          include: SUPPORT_ANALYSIS_INCLUDE,
+        });
+      });
     },
 
     finalize(
@@ -224,24 +325,37 @@ export function createSupportAnalysisRepository(client: PrismaClient) {
             content: draft.content,
             evidence: draft.evidence as Prisma.InputJsonValue,
             unsupportedClaims: draft.unsupportedClaims as Prisma.InputJsonValue,
-            status: "draft" as const,
           };
-          await transaction.replyDraft.upsert({
+          const existingDraft = await transaction.replyDraft.findFirst({
             where: {
-              workspaceId_analysisId_complaintSourceId: {
-                workspaceId: context.workspaceId,
-                analysisId: analysis.id,
-                complaintSourceId: draft.complaintSourceId,
-              },
-            },
-            create: {
               workspaceId: context.workspaceId,
               analysisId: analysis.id,
               complaintSourceId: draft.complaintSourceId,
-              ...draftData,
             },
-            update: draftData,
+            select: { id: true, status: true },
           });
+          if (existingDraft) {
+            if (existingDraft.status === "draft") {
+              await transaction.replyDraft.updateMany({
+                where: {
+                  id: existingDraft.id,
+                  workspaceId: context.workspaceId,
+                  status: "draft",
+                  decisions: { none: {} },
+                },
+                data: draftData,
+              });
+            }
+          } else {
+            await transaction.replyDraft.create({
+              data: {
+                workspaceId: context.workspaceId,
+                analysisId: analysis.id,
+                complaintSourceId: draft.complaintSourceId,
+                ...draftData,
+              },
+            });
+          }
         }
         await transaction.supportAnalysis.update({
           where: {
@@ -287,7 +401,10 @@ export function createSupportAnalysisRepository(client: PrismaClient) {
     decideDraft(
       context: TenantContext,
       draftId: string,
-      input: { readonly decision: "approved" | "rejected"; readonly expectedRevision: number },
+      input: {
+        readonly decision: "approved" | "rejected";
+        readonly expectedRevision: number;
+      },
     ) {
       return withTenantTransaction(client, context, async (transaction) => {
         const changed = await transaction.replyDraft.updateMany({
@@ -329,37 +446,43 @@ function findSourceTextReferences(
   client: PrismaClient,
   context: TenantContext,
   executionId: string,
-  role: "complaint" | "faq",
+  role?: "complaint" | "faq",
 ) {
-  return withTenantTransaction(client, context, async (transaction) => {
-    const analysis = await transaction.supportAnalysis.findFirst({
-      where: {
-        workspaceId: context.workspaceId,
-        agentExecutionId: executionId,
-      },
-      select: {
-        sources: {
+  const transactionStartedAt = performance.now();
+  const operation = withTenantTransaction(client, context, async (transaction) => {
+    const analysis = await measureDatabaseQuery(
+      () =>
+        transaction.supportAnalysis.findFirst({
           where: {
-            role,
-            document: {
-              status: "ready",
-              textPublicId: { not: null },
-            },
+            workspaceId: context.workspaceId,
+            agentExecutionId: executionId,
           },
           select: {
-            id: true,
-            document: {
-              select: {
-                originalName: true,
-                textPublicId: true,
-                textCharacterCount: true,
+            sources: {
+              where: {
+                ...(role ? { role } : { role: { in: ["complaint", "faq"] } }),
+                document: {
+                  status: "ready",
+                  textPublicId: { not: null },
+                },
               },
+              select: {
+                id: true,
+                role: true,
+                document: {
+                  select: {
+                    originalName: true,
+                    textPublicId: true,
+                    textCharacterCount: true,
+                  },
+                },
+              },
+              orderBy: { createdAt: "asc" },
             },
           },
-          orderBy: { createdAt: "asc" },
-        },
-      },
-    });
+        }),
+      "sourceLookupQueryMs",
+    );
     return (
       analysis?.sources.flatMap((source) =>
         source.document.textPublicId
@@ -369,10 +492,17 @@ function findSourceTextReferences(
                 publicId: source.document.textPublicId,
                 originalName: source.document.originalName,
                 textCharacterCount: source.document.textCharacterCount ?? 0,
+                role: source.role,
               },
             ]
           : [],
       ) ?? []
+    );
+  });
+  return operation.finally(() => {
+    recordRequestTiming(
+      "tenantTransactionMs",
+      performance.now() - transactionStartedAt,
     );
   });
 }

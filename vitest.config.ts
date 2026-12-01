@@ -10,6 +10,7 @@ export default defineConfig({
       "apps/*/tests/**/*.test.ts",
       "apps/*/tests/**/*.test.tsx",
       "packages/*/tests/**/*.test.ts",
+      "scripts/**/*.test.ts",
     ],
     exclude: [
       "**/node_modules/**",

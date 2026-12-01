@@ -90,28 +90,6 @@ export function assertFreeOpenRouterModel(model: string): void {
   }
 }
 
-const MAX_RATE_LIMIT_RETRIES = 1;
-const MAX_RATE_LIMIT_RETRY_DELAY_MS = 1_000;
-const DEFAULT_RATE_LIMIT_RETRY_DELAY_MS = 200;
-
-function boundedRetryDelay(response: Response): number | null {
-  const retryAfter = response.headers.get("retry-after");
-  if (retryAfter === null) return DEFAULT_RATE_LIMIT_RETRY_DELAY_MS;
-
-  const seconds = Number(retryAfter);
-  const delayMs = Number.isFinite(seconds)
-    ? seconds * 1_000
-    : Date.parse(retryAfter) - Date.now();
-  if (
-    !Number.isFinite(delayMs) ||
-    delayMs < 0 ||
-    delayMs > MAX_RATE_LIMIT_RETRY_DELAY_MS
-  ) {
-    return null;
-  }
-  return delayMs;
-}
-
 async function classifyProviderFailure(
   response: Response,
 ): Promise<OpenRouterProviderFailureReason> {
@@ -187,7 +165,6 @@ export function createOpenRouterAdapter(
       const timeout = setTimeout(() => controller.abort(), config.timeoutMs);
       try {
         let dataCollection: "deny" | "allow" = "deny";
-        let rateLimitRetries = 0;
         while (true) {
           await request.beforeRequest?.();
           const response = await fetcher(endpoint, {
@@ -220,15 +197,6 @@ export function createOpenRouterAdapter(
           });
 
           if (response.status === 429) {
-            const delayMs =
-              rateLimitRetries < MAX_RATE_LIMIT_RETRIES
-                ? boundedRetryDelay(response)
-                : null;
-            if (delayMs !== null) {
-              rateLimitRetries += 1;
-              await new Promise((resolve) => setTimeout(resolve, delayMs));
-              continue;
-            }
             throw new OpenRouterError(
               "PROVIDER_RATE_LIMITED",
               response.status,

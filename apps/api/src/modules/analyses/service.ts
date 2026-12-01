@@ -150,6 +150,21 @@ export function createSupportAnalysisService(
       return analysis ? toSupportAnalysis(analysis) : null;
     },
 
+    async retry(userId, workspaceId, analysisId) {
+      const analysis = await repository.retryFailed(
+        context(userId, workspaceId),
+        analysisId,
+      );
+      if (!analysis) {
+        throw new HttpError(
+          409,
+          "CONFLICT",
+          "This analysis has no retryable failed task or is already being retried.",
+        );
+      }
+      return toSupportAnalysis(analysis);
+    },
+
     async updateReply(userId, workspaceId, replyId, input) {
       const draft = await repository.updateDraft(
         context(userId, workspaceId),

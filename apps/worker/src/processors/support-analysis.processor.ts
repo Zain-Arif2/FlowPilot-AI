@@ -5,9 +5,12 @@ import {
   SupportReportSchema,
 } from "@flowpilot/shared";
 import {
-  ComplaintReadOutputSchema,
-  KnowledgeSearchOutputSchema,
-} from "../agents/tools/registry.js";
+  recordRequestTiming,
+  withRequestQueryMetrics,
+  type RequestQueryMetrics,
+} from "@flowpilot/db";
+import { workerLogger } from "../logger.js";
+import { AnalysisSourcesOutputSchema } from "../agents/tools/registry.js";
 import type {
   AgentRepository,
   SupportAnalysisRepository,
@@ -51,77 +54,115 @@ function taskOutput<T>(
 }
 
 export function createSupportAgentTools(
-  analyses: Pick<
-    SupportAnalysisRepository,
-    "findFaqTextReferences" | "findComplaintTextReferences"
-  >,
+  analyses: Pick<SupportAnalysisRepository, "findAnalysisTextReferences">,
   storage: Pick<ReturnTypeOfWorkerStorage, "readObject">,
 ) {
   return {
-    async searchApprovedKnowledge(
+    async readAnalysisSources(
       context: TenantContext & { readonly executionId: string },
+      signal: AbortSignal,
     ) {
-      const sources = await analyses.findFaqTextReferences(
-        context,
-        context.executionId,
-      );
-      if (sources.length === 0) {
-        return KnowledgeSearchOutputSchema.parse({
-          available: false,
-          reason: "The analysis has no ready FAQ source.",
-          results: [],
-        });
-      }
-      const source = sources[0];
-      if (!source) {
-        throw new Error("The FAQ source could not be loaded.");
-      }
-      const text = new TextDecoder("utf-8", { fatal: true }).decode(
-        await storage.readObject(source.publicId),
-      );
-      const excerpt = limitedExcerpt(text, MAX_FAQ_EXCERPT_CHARACTERS);
-      return KnowledgeSearchOutputSchema.parse({
-        available: true,
-        reason: null,
-        results: [
-          {
-            sourceId: source.sourceId,
-            excerpt: excerpt.excerpt,
-            truncated: excerpt.truncated,
-          },
-        ],
-      });
-    },
-
-    async readComplaintSources(
-      context: TenantContext & { readonly executionId: string },
-    ) {
-      const sources = await analyses.findComplaintTextReferences(
-        context,
-        context.executionId,
-      );
-      if (sources.length === 0) {
-        return ComplaintReadOutputSchema.parse({
-          available: false,
-          reason: "The analysis has no ready complaint source.",
-          results: [],
-        });
-      }
-      const results = await Promise.all(
-        sources.map(async (source) => {
-          const text = new TextDecoder("utf-8", { fatal: true }).decode(
-            await storage.readObject(source.publicId),
+      const metrics: RequestQueryMetrics = {
+        dbQueryCount: 0,
+        dbQueryDurationMs: 0,
+        dbQueryMaxMs: 0,
+        authDurationMs: 0,
+        tenantAuthDurationMs: 0,
+      };
+      return withRequestQueryMetrics(metrics, async () => {
+        const totalStartedAt = performance.now();
+        let storageDownloadWallMs = 0;
+        let storageDownloadTotalMs = 0;
+        let parsingMs = 0;
+        try {
+          const sources = await analyses.findAnalysisTextReferences(
+            context,
+            context.executionId,
           );
-          return {
-            sourceId: source.sourceId,
-            ...limitedExcerpt(text, MAX_COMPLAINT_EXCERPT_CHARACTERS),
-          };
-        }),
-      );
-      return ComplaintReadOutputSchema.parse({
-        available: true,
-        reason: null,
-        results,
+          const storageStartedAt = performance.now();
+          const downloaded = await Promise.all(
+            sources.map(async (source) => {
+              const startedAt = performance.now();
+              try {
+                return {
+                  source,
+                  bytes: await storage.readObject(source.publicId, signal),
+                };
+              } finally {
+                storageDownloadTotalMs += performance.now() - startedAt;
+              }
+            }),
+          );
+          storageDownloadWallMs = performance.now() - storageStartedAt;
+
+          const parseStartedAt = performance.now();
+          const knowledgeResults = downloaded
+            .filter(({ source }) => source.role === "faq")
+            .slice(0, 1)
+            .map(({ source, bytes }) => ({
+              sourceId: source.sourceId,
+              ...limitedExcerpt(
+                new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+                MAX_FAQ_EXCERPT_CHARACTERS,
+              ),
+            }));
+          const complaintResults = downloaded
+            .filter(({ source }) => source.role === "complaint")
+            .map(({ source, bytes }) => ({
+              sourceId: source.sourceId,
+              ...limitedExcerpt(
+                new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+                MAX_COMPLAINT_EXCERPT_CHARACTERS,
+              ),
+            }));
+          const result = AnalysisSourcesOutputSchema.parse({
+            knowledge: {
+              available: knowledgeResults.length > 0,
+              reason:
+                knowledgeResults.length > 0
+                  ? null
+                  : "The analysis has no ready FAQ source.",
+              results: knowledgeResults,
+            },
+            complaints: {
+              available: complaintResults.length > 0,
+              reason:
+                complaintResults.length > 0
+                  ? null
+                  : "The analysis has no ready complaint source.",
+              results: complaintResults,
+            },
+          });
+          parsingMs = performance.now() - parseStartedAt;
+          return result;
+        } finally {
+          workerLogger.info(
+            {
+              dbQueryCount: metrics.dbQueryCount,
+              dbQueryDurationMs: Math.round(metrics.dbQueryDurationMs),
+              connectionAcquireAndBeginMs: Math.round(
+                metrics.connectionAcquireAndBeginMs ?? 0,
+              ),
+              tenantContextQueryMs: Math.round(metrics.tenantContextQueryMs ?? 0),
+              workspaceMembershipQueryMs: Math.round(
+                metrics.workspaceMembershipQueryMs ?? 0,
+              ),
+              sourceLookupQueryMs: Math.round(metrics.sourceLookupQueryMs ?? 0),
+              tenantTransactionMs: Math.round(metrics.tenantTransactionMs ?? 0),
+              transactionOverheadEstimateMs: Math.round(
+                Math.max(
+                  0,
+                  (metrics.tenantTransactionMs ?? 0) - metrics.dbQueryDurationMs,
+                ),
+              ),
+              storageDownloadWallMs: Math.round(storageDownloadWallMs),
+              storageDownloadTotalMs: Math.round(storageDownloadTotalMs),
+              parsingMs: Math.round(parsingMs),
+              totalMs: Math.round(performance.now() - totalStartedAt),
+            },
+            "Support analysis source-read timings",
+          );
+        }
       });
     },
   };
@@ -198,7 +239,7 @@ export function createSupportAnalysisProcessor(dependencies: {
       findings,
       incompleteTasks,
       failedTasks,
-      missingKnowledge: research?.missingKnowledge ?? true,
+      missingKnowledge: research?.missingKnowledge ?? false,
       warnings: warnings.slice(0, 20),
     });
     await dependencies.analyses.finalize(context, job.executionId, {

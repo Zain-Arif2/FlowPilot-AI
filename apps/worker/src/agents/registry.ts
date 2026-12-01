@@ -77,10 +77,7 @@ const definitions: readonly RegisteredAgent[] = [
       role: "research",
       instructions:
         "Research v1: use only results from the approved-knowledge tool. Mark missing knowledge explicitly. Never infer facts without a source.",
-      allowedToolIds: [
-        "knowledge.search_approved",
-        "support.read_complaints",
-      ],
+      allowedToolIds: ["support.read_analysis_sources"],
       status: "enabled",
     },
     ResearchInputSchema,

@@ -5,7 +5,10 @@ import type { StructuredRequest } from "@flowpilot/shared/ai/openrouter";
 import { OpenRouterError } from "@flowpilot/shared/ai/openrouter";
 import type { AgentModel } from "../src/agents/model.js";
 import { AGENT_REGISTRY } from "../src/agents/registry.js";
-import { createAgentToolRegistry } from "../src/agents/tools/registry.js";
+import {
+  AgentToolError,
+  createAgentToolRegistry,
+} from "../src/agents/tools/registry.js";
 import { createAgentOrchestrator } from "../src/agents/orchestrator.js";
 
 const userId = "00000000-0000-4000-8000-000000000001";
@@ -42,13 +45,18 @@ function toStoredJson(value: Prisma.InputJsonValue): Prisma.JsonValue {
 
 interface HarnessOptions {
   readonly responseFailures?: number;
+  readonly researchFailures?: number;
+  readonly researchToolFailures?: number;
   readonly planFailures?: number;
+  readonly plan?: unknown;
   readonly knowledgeAvailable?: boolean;
   readonly unsupportedResearch?: boolean;
 }
 
 function createHarness(options: HarnessOptions = {}) {
   let responseFailures = options.responseFailures ?? 0;
+  let researchFailures = options.researchFailures ?? 0;
+  let researchToolFailures = options.researchToolFailures ?? 0;
   let planFailures = options.planFailures ?? 0;
   let taskSequence = 0;
   const execution: StoredExecution = {
@@ -65,6 +73,8 @@ function createHarness(options: HarnessOptions = {}) {
     tasks: [],
   };
   const modelCalls: string[] = [];
+  const planInstructions: string[] = [];
+  let sourceReadCount = 0;
 
   const repository: AgentRepositoryContract = {
     async findById(_context, requestedExecutionId) {
@@ -188,6 +198,9 @@ function createHarness(options: HarnessOptions = {}) {
   const model: AgentModel = {
     async requestStructuredOutput<T>(request: StructuredRequest<T>): Promise<T> {
       modelCalls.push(request.schemaName);
+      if (request.schemaName === "flowpilot_agent_plan_v1") {
+        planInstructions.push(request.systemPrompt);
+      }
       await request.beforeRequest?.();
       if (request.schemaName === "flowpilot_agent_plan_v1" && planFailures > 0) {
         planFailures -= 1;
@@ -204,9 +217,16 @@ function createHarness(options: HarnessOptions = {}) {
         responseFailures -= 1;
         throw new OpenRouterError("PROVIDER_UNAVAILABLE", 503, "PROVIDER_ERROR");
       }
+      if (
+        request.schemaName === "flowpilot_agent_research_v1" &&
+        researchFailures > 0
+      ) {
+        researchFailures -= 1;
+        throw new OpenRouterError("PROVIDER_UNAVAILABLE", 503, "PROVIDER_ERROR");
+      }
       const output: unknown =
         request.schemaName === "flowpilot_agent_plan_v1"
-          ? {
+          ? (options.plan ?? {
               tasks: [
                 { key: "research", agentId: "research", dependsOn: [] },
                 {
@@ -215,7 +235,7 @@ function createHarness(options: HarnessOptions = {}) {
                   dependsOn: ["research"],
                 },
               ],
-            }
+            })
           : request.schemaName === "flowpilot_agent_research_v1"
             ? {
                 findings:
@@ -255,27 +275,37 @@ function createHarness(options: HarnessOptions = {}) {
       return request.validator.parse(output);
     },
   };
-  const tools = createAgentToolRegistry(async () => ({
-    available: options.knowledgeAvailable ?? true,
-    reason:
-      options.knowledgeAvailable === false
-        ? "No approved knowledge source is configured."
-        : null,
-    results:
-      options.knowledgeAvailable === false
-        ? []
-        : [{ sourceId, excerpt: "Approved support policy.", truncated: false }],
-  }), async () => ({
-    available: true,
-    reason: null,
-    results: [
-      {
-        sourceId: "00000000-0000-4000-8000-000000000033",
-        excerpt: "My payment is delayed.",
-        truncated: false,
+  const tools = createAgentToolRegistry(async () => {
+    sourceReadCount += 1;
+    if (researchToolFailures > 0) {
+      researchToolFailures -= 1;
+      throw new AgentToolError("TOOL_UNAVAILABLE");
+    }
+    return {
+      knowledge: {
+        available: options.knowledgeAvailable ?? true,
+        reason:
+          options.knowledgeAvailable === false
+            ? "No approved knowledge source is configured."
+            : null,
+        results:
+          options.knowledgeAvailable === false
+            ? []
+            : [{ sourceId, excerpt: "Approved support policy.", truncated: false }],
       },
-    ],
-  }));
+      complaints: {
+        available: true,
+        reason: null,
+        results: [
+          {
+            sourceId: "00000000-0000-4000-8000-000000000033",
+            excerpt: "My payment is delayed.",
+            truncated: false,
+          },
+        ],
+      },
+    };
+  });
   const quota = { reserve: vi.fn(async () => {}) };
   const orchestrator = createAgentOrchestrator({
     repository,
@@ -285,7 +315,17 @@ function createHarness(options: HarnessOptions = {}) {
     quota,
   });
 
-  return { execution, modelCalls, orchestrator, quota, repository };
+  return {
+    execution,
+    modelCalls,
+    orchestrator,
+    planInstructions,
+    quota,
+    repository,
+    get sourceReadCount() {
+      return sourceReadCount;
+    },
+  };
 }
 
 const job = { executionId, workspaceId, userId };
@@ -322,6 +362,9 @@ describe("durable agent orchestration", () => {
       "flowpilot_agent_research_v1",
       "flowpilot_agent_response_v1",
     ]);
+    expect(harness.planInstructions[0]).toContain(
+      "Include one Research task and one Response task.",
+    );
     expect(harness.quota.reserve).toHaveBeenCalledTimes(3);
 
     await harness.orchestrator.process(job);
@@ -336,6 +379,40 @@ describe("durable agent orchestration", () => {
     await harness.orchestrator.process(job);
     expect(harness.execution.status).toBe("succeeded");
     expect(harness.modelCalls).toHaveLength(3);
+  });
+
+  it("normalizes model dependencies so reporting stays within the plan depth limit", async () => {
+    const harness = createHarness({
+      plan: {
+        tasks: [
+          { key: "research-one", agentId: "research", dependsOn: [] },
+          {
+            key: "research-two",
+            agentId: "research",
+            dependsOn: ["research-one"],
+          },
+          {
+            key: "response",
+            agentId: "response",
+            dependsOn: ["research-two"],
+          },
+        ],
+      },
+    });
+
+    await harness.orchestrator.process(job);
+
+    expect(harness.execution.status).toBe("succeeded");
+    expect(harness.execution.tasks.map((task) => task.agentId)).toEqual([
+      "research",
+      "response",
+      "reporting",
+    ]);
+    expect(harness.execution.tasks[0]?.dependencies).toEqual([]);
+    expect(harness.execution.tasks[1]?.dependencies).toEqual([
+      { dependsOnTaskId: harness.execution.tasks[0]?.id },
+    ]);
+    expect(harness.execution.tasks[2]?.dependencies).toHaveLength(2);
   });
 
   it("retries a transient task failure once and reports failed dependencies safely", async () => {
@@ -362,10 +439,28 @@ describe("durable agent orchestration", () => {
       retryCount: 1,
       errorCode: "PROVIDER_UNAVAILABLE",
     });
+
     expect(failureHarness.execution.status).toBe("partial");
     expect(reportingTask?.output).toMatchObject({
       failedTaskIds: [failedTask?.id],
     });
+  });
+
+  it("retries one transient research-tool failure with the existing task plan", async () => {
+    const harness = createHarness({ researchToolFailures: 1 });
+
+    await harness.orchestrator.process(job);
+
+    expect(harness.execution.status).toBe("succeeded");
+    expect(
+      harness.execution.tasks.find((task) => task.agentId === "research"),
+    ).toMatchObject({ status: "succeeded", retryCount: 1 });
+    expect(harness.sourceReadCount).toBe(2);
+    expect(harness.modelCalls).toEqual([
+      "flowpilot_agent_plan_v1",
+      "flowpilot_agent_research_v1",
+      "flowpilot_agent_response_v1",
+    ]);
   });
 
   it("bounds malformed plan retries and stores only a sanitized failure code", async () => {
@@ -406,6 +501,23 @@ describe("durable agent orchestration", () => {
       status: "failed",
       errorCode: "UNSUPPORTED_SOURCE",
     });
-    expect(report?.output).toMatchObject({ missingKnowledge: true });
+    expect(report?.output).toMatchObject({
+      missingKnowledge: false,
+      summary: "1 task failed. 1 task incomplete.",
+    });
+  });
+
+  it("does not claim knowledge was unavailable when Research did not complete", async () => {
+    const harness = createHarness({ researchFailures: 2 });
+
+    await harness.orchestrator.process(job);
+
+    const reportingTask = harness.execution.tasks.find(
+      (task) => task.agentId === "reporting",
+    );
+    expect(reportingTask?.output).toMatchObject({
+      missingKnowledge: false,
+      summary: "1 task failed. 1 task incomplete.",
+    });
   });
 });

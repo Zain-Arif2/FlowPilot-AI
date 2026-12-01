@@ -57,7 +57,11 @@ export interface WorkspaceService {
     userId: string,
     workspaceId: string,
     input: CreateWorkspaceInviteRequest,
-  ): Promise<{ readonly id: string; readonly token: string; readonly expiresAt: string }>;
+  ): Promise<{
+    readonly id: string;
+    readonly token: string;
+    readonly expiresAt: string;
+  }>;
   revokeInvite(userId: string, workspaceId: string, inviteId: string): Promise<boolean>;
   updateMemberRole(
     userId: string,
@@ -65,11 +69,7 @@ export interface WorkspaceService {
     memberId: string,
     role: WorkspaceMemberRole,
   ): Promise<WorkspaceMember | null>;
-  removeMember(
-    userId: string,
-    workspaceId: string,
-    memberId: string,
-  ): Promise<boolean>;
+  removeMember(userId: string, workspaceId: string, memberId: string): Promise<boolean>;
   acceptInvite(userId: string, token: string): Promise<WorkspaceInviteAcceptance>;
 }
 
@@ -194,6 +194,11 @@ export interface SupportAnalysisService {
     workspaceId: string,
     analysisId: string,
   ): Promise<SupportAnalysisDto | null>;
+  retry(
+    userId: string,
+    workspaceId: string,
+    analysisId: string,
+  ): Promise<SupportAnalysisDto>;
   updateReply(
     userId: string,
     workspaceId: string,

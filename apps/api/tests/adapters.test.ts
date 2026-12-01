@@ -1,5 +1,5 @@
 import { PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { readConfig } from "../src/config.js";
 import {
@@ -116,6 +116,31 @@ describe("adapter boundaries", () => {
     );
   });
 
+  it("applies the signed URL TTL default and rejects values outside the allowed range", () => {
+    expect(readConfig(validEnvironment).CLOUDINARY_SIGNED_URL_TTL_SECONDS).toBe(300);
+    expect(() =>
+      readConfig({
+        ...validEnvironment,
+        CLOUDINARY_SIGNED_URL_TTL_SECONDS: "59",
+      }),
+    ).toThrow(/CLOUDINARY_SIGNED_URL_TTL_SECONDS/);
+    expect(() =>
+      readConfig({
+        ...validEnvironment,
+        CLOUDINARY_SIGNED_URL_TTL_SECONDS: "3601",
+      }),
+    ).toThrow(/CLOUDINARY_SIGNED_URL_TTL_SECONDS/);
+  });
+
+  it("rejects legacy object-storage configuration without a Cloudinary cloud name", () => {
+    const legacyEnvironment: NodeJS.ProcessEnv = {
+      ...validEnvironment,
+      CLOUDINARY_CLOUD_NAME: undefined,
+      OBJECT_STORAGE_ENDPOINT: "https://legacy-storage.invalid",
+    };
+    expect(() => readConfig(legacyEnvironment)).toThrow(/CLOUDINARY_CLOUD_NAME/);
+  });
+
   it("creates opaque, workspace-scoped storage keys without file names", () => {
     const first = createPrivateObjectKey(
       "00000000-0000-4000-8000-000000000001",
@@ -222,7 +247,7 @@ describe("adapter boundaries", () => {
       providerReason: "RATE_LIMITED",
       message: "The AI provider could not complete this request.",
     });
-    expect(rateLimitedRequests).toBe(2);
+    expect(rateLimitedRequests).toBe(1);
 
     const noEligibleEndpoint = createOpenRouterAdapter(
       openRouterConfig,
@@ -273,21 +298,16 @@ describe("adapter boundaries", () => {
     ).rejects.toBeInstanceOf(OpenRouterError);
   });
 
-  it("retries 429 only once when the provider retry delay is short", async () => {
+  it("does not retry a rate-limited provider request", async () => {
     let requestCount = 0;
     const adapter = createOpenRouterAdapter(openRouterConfig, async () => {
       requestCount += 1;
-      if (requestCount === 1) {
-        return new Response("rate limited", {
-          status: 429,
-          headers: { "Retry-After": "0" },
-        });
-      }
-      return new Response(
-        JSON.stringify({ choices: [{ message: { content: '{"value":"ok"}' } }] }),
-        { status: 200 },
-      );
+      return new Response("rate limited", {
+        status: 429,
+        headers: { "Retry-After": "0" },
+      });
     });
+    const beforeRequest = vi.fn(async () => {});
 
     await expect(
       adapter.requestStructuredOutput({
@@ -296,9 +316,11 @@ describe("adapter boundaries", () => {
         systemPrompt: "",
         userPrompt: "",
         validator: z.object({ value: z.string() }),
+        beforeRequest,
       }),
-    ).resolves.toEqual({ value: "ok" });
-    expect(requestCount).toBe(2);
+    ).rejects.toMatchObject({ code: "PROVIDER_RATE_LIMITED" });
+    expect(requestCount).toBe(1);
+    expect(beforeRequest).toHaveBeenCalledTimes(1);
   });
 
   it("uses allow only after an eligible-endpoint policy rejection in opted-in development", async () => {

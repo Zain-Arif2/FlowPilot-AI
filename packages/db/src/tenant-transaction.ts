@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { measureDatabaseQuery } from "./query-metrics.js";
+import { measureDatabaseQuery, recordRequestTiming } from "./query-metrics.js";
 
 export interface TenantContext {
   readonly userId: string;
@@ -18,8 +18,7 @@ export function withVerifiedWorkspaceMember<T>(
 function isWorkspaceMemberVerified(context: TenantContext): boolean {
   const verified = verifiedWorkspaceMember.getStore();
   return (
-    verified?.userId === context.userId &&
-    verified.workspaceId === context.workspaceId
+    verified?.userId === context.userId && verified.workspaceId === context.workspaceId
   );
 }
 
@@ -41,8 +40,9 @@ export async function withUserTransaction<T>(
   operation: (transaction: Prisma.TransactionClient) => Promise<T>,
 ): Promise<T> {
   return client.$transaction(async (transaction) => {
-    await measureDatabaseQuery(() =>
-      transaction.$executeRaw`
+    await measureDatabaseQuery(
+      () =>
+        transaction.$executeRaw`
         SELECT set_config('app.user_id', ${userId}, true)
       `,
     );
@@ -55,24 +55,33 @@ export async function withTenantTransaction<T>(
   context: TenantContext,
   operation: (transaction: Prisma.TransactionClient) => Promise<T>,
 ): Promise<T> {
+  const transactionStartedAt = performance.now();
   return client.$transaction(async (transaction) => {
-    await measureDatabaseQuery(() =>
-      transaction.$executeRaw`
-        SELECT
-          set_config('app.user_id', ${context.userId}, true),
-          set_config('app.workspace_id', ${context.workspaceId}, true)
-      `,
+    recordRequestTiming(
+      "connectionAcquireAndBeginMs",
+      performance.now() - transactionStartedAt,
+    );
+    await measureDatabaseQuery(
+      () =>
+        transaction.$executeRaw`
+          SELECT
+            set_config('app.user_id', ${context.userId}, true),
+            set_config('app.workspace_id', ${context.workspaceId}, true)
+        `,
+      "tenantContextQueryMs",
     );
 
     if (!isWorkspaceMemberVerified(context)) {
-      const workspace = await measureDatabaseQuery(() =>
-        transaction.workspaceMember.findFirst({
-          where: {
-            workspaceId: context.workspaceId,
-            userId: context.userId,
-          },
-          select: { id: true },
-        }),
+      const workspace = await measureDatabaseQuery(
+        () =>
+          transaction.workspaceMember.findFirst({
+            where: {
+              workspaceId: context.workspaceId,
+              userId: context.userId,
+            },
+            select: { id: true },
+          }),
+        "workspaceMembershipQueryMs",
       );
       if (!workspace) throw new TenantAccessError();
     }

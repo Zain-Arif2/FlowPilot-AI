@@ -62,6 +62,7 @@ function createTestApp(role: WorkspaceMemberRole = "admin") {
     create: vi.fn(async () => analysis),
     list: vi.fn(async () => [analysis]),
     get: vi.fn(async () => analysis),
+    retry: vi.fn(async () => analysis),
   };
   const replies = {
     update: vi.fn(async () => ({
@@ -321,5 +322,27 @@ describe("support analysis API contracts", () => {
       });
     expect(created.status).toBe(403);
     expect(analyses.create).not.toHaveBeenCalled();
+  });
+
+  it("allows admins and members to retry failed steps but denies reviewers", async () => {
+    const admin = createTestApp("admin");
+    const adminRetry = await request(admin.app)
+      .post(`/api/v1/workspaces/${workspaceId}/analyses/${analysisId}/retry`)
+      .set(admin.auth);
+    expect(adminRetry.status).toBe(202);
+    expect(admin.analyses.retry).toHaveBeenCalledWith(user.id, workspaceId, analysisId);
+
+    const member = createTestApp("member");
+    const memberRetry = await request(member.app)
+      .post(`/api/v1/workspaces/${workspaceId}/analyses/${analysisId}/retry`)
+      .set(member.auth);
+    expect(memberRetry.status).toBe(202);
+
+    const reviewer = createTestApp("reviewer");
+    const reviewerRetry = await request(reviewer.app)
+      .post(`/api/v1/workspaces/${workspaceId}/analyses/${analysisId}/retry`)
+      .set(reviewer.auth);
+    expect(reviewerRetry.status).toBe(403);
+    expect(reviewer.analyses.retry).not.toHaveBeenCalled();
   });
 });

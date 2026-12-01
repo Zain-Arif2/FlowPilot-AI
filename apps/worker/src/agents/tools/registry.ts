@@ -43,6 +43,13 @@ export const ComplaintReadOutputSchema = z
   })
   .strict();
 
+export const AnalysisSourcesOutputSchema = z
+  .object({
+    knowledge: KnowledgeSearchOutputSchema,
+    complaints: ComplaintReadOutputSchema,
+  })
+  .strict();
+
 const TaskStatusInputSchema = z.object({}).strict();
 export const TaskStatusOutputSchema = z
   .array(
@@ -72,19 +79,11 @@ export interface AgentToolContext {
   readonly taskSummaries: readonly AgentTaskStatusSummary[];
 }
 
-export interface ApprovedKnowledgeSearch {
-  (
-    context: Pick<AgentToolContext, "userId" | "workspaceId" | "executionId">,
-    query: string,
-    signal: AbortSignal,
-  ): Promise<z.infer<typeof KnowledgeSearchOutputSchema>>;
-}
-
-export interface ComplaintSourceRead {
+export interface AnalysisSourcesRead {
   (
     context: Pick<AgentToolContext, "userId" | "workspaceId" | "executionId">,
     signal: AbortSignal,
-  ): Promise<z.infer<typeof ComplaintReadOutputSchema>>;
+  ): Promise<z.infer<typeof AnalysisSourcesOutputSchema>>;
 }
 
 export interface ToolDefinition {
@@ -109,6 +108,7 @@ export class AgentToolError extends Error {
       | "INVALID_TOOL_INPUT"
       | "INVALID_TOOL_OUTPUT"
       | "TOOL_TIMEOUT"
+      | "TOOL_UNAVAILABLE"
       | "TOOL_FAILED",
   ) {
     super(code);
@@ -116,40 +116,19 @@ export class AgentToolError extends Error {
   }
 }
 
+const SOURCE_READ_TIMEOUT_MS = 65_000;
+
 export function createAgentToolRegistry(
-  searchApprovedKnowledge: ApprovedKnowledgeSearch,
-  readComplaintSources: ComplaintSourceRead = async () => ({
-    available: false,
-    reason: "No complaint sources are configured.",
-    results: [],
-  }),
+  readAnalysisSources: AnalysisSourcesRead,
 ): AgentToolRegistry {
   const definitions: readonly ToolDefinition[] = [
     {
-      id: "knowledge.search_approved",
-      timeoutMs: 5_000,
-      inputSchema: KnowledgeSearchInputSchema,
-      outputSchema: KnowledgeSearchOutputSchema,
-      async execute(input, context, signal) {
-        const parsed = KnowledgeSearchInputSchema.parse(input);
-        return searchApprovedKnowledge(
-          {
-            userId: context.userId,
-            workspaceId: context.workspaceId,
-            executionId: context.executionId,
-          },
-          parsed.query,
-          signal,
-        );
-      },
-    },
-    {
-      id: "support.read_complaints",
-      timeoutMs: 5_000,
+      id: "support.read_analysis_sources",
+      timeoutMs: SOURCE_READ_TIMEOUT_MS,
       inputSchema: ComplaintReadInputSchema,
-      outputSchema: ComplaintReadOutputSchema,
+      outputSchema: AnalysisSourcesOutputSchema,
       async execute(_input, context, signal) {
-        return readComplaintSources(
+        return readAnalysisSources(
           {
             userId: context.userId,
             workspaceId: context.workspaceId,
@@ -212,6 +191,24 @@ export async function executeAgentTool(
   } catch (error) {
     if (error instanceof AgentToolError) throw error;
     if (timedOut) throw new AgentToolError("TOOL_TIMEOUT");
+    const code =
+      typeof error === "object" && error !== null && "code" in error
+        ? error.code
+        : null;
+    if (
+      typeof code === "string" &&
+      [
+        "P1001",
+        "P2028",
+        "P2024",
+        "STORAGE_UNAVAILABLE",
+        "ECONNRESET",
+        "ETIMEDOUT",
+        "EAI_AGAIN",
+      ].includes(code)
+    ) {
+      throw new AgentToolError("TOOL_UNAVAILABLE");
+    }
     throw new AgentToolError("TOOL_FAILED");
   } finally {
     if (timeout !== undefined) clearTimeout(timeout);

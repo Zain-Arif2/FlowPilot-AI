@@ -148,7 +148,7 @@ describe("support analysis processing", () => {
     expect(AGENT_REGISTRY.get("response")?.allowedToolIds).toEqual([]);
   });
 
-  it("reports failed and blocked work without creating drafts when FAQ evidence is missing", async () => {
+  it("reports failed research without claiming FAQ evidence was unavailable", async () => {
     const execution = createExecution("partial", [
       createTask(researchTaskId, "research", "failed", null),
       createTask(responseTaskId, "response", "blocked", null),
@@ -156,7 +156,7 @@ describe("support analysis processing", () => {
         summary: "Research did not complete.",
         incompleteTaskIds: [researchTaskId, responseTaskId],
         failedTaskIds: [researchTaskId],
-        missingKnowledge: true,
+        missingKnowledge: false,
       }),
     ]);
     const finalize = vi.fn<SupportAnalysisRepository["finalize"]>();
@@ -178,7 +178,7 @@ describe("support analysis processing", () => {
         status: "partial",
         drafts: [],
         report: expect.objectContaining({
-          missingKnowledge: true,
+          missingKnowledge: false,
           findings: [],
           incompleteTasks: expect.arrayContaining([
             expect.objectContaining({ id: researchTaskId, status: "failed" }),
@@ -196,16 +196,17 @@ describe("support analysis processing", () => {
       publicId: "private/faq-text",
       originalName: "faq.txt",
       textCharacterCount: 32,
+      role: "faq" as const,
     };
     const complaint = {
       sourceId: complaintSourceId,
       publicId: "private/complaint-text",
       originalName: "complaint.txt",
       textCharacterCount: 21,
+      role: "complaint" as const,
     };
     const analyses = {
-      findFaqTextReferences: vi.fn(async () => [faq]),
-      findComplaintTextReferences: vi.fn(async () => [complaint]),
+      findAnalysisTextReferences: vi.fn(async () => [faq, complaint]),
     };
     const storage = {
       readObject: vi.fn(async (publicId: string) =>
@@ -225,16 +226,17 @@ describe("support analysis processing", () => {
       taskSummaries: [],
     };
 
-    const knowledge = await tools.searchApprovedKnowledge(context);
-    const complaints = await tools.readComplaintSources(context);
+    const sources = await tools.readAnalysisSources(
+      context,
+      new AbortController().signal,
+    );
 
-    expect(analyses.findFaqTextReferences).toHaveBeenCalledWith(context, executionId);
-    expect(analyses.findComplaintTextReferences).toHaveBeenCalledWith(
+    expect(analyses.findAnalysisTextReferences).toHaveBeenCalledWith(
       context,
       executionId,
     );
-    expect(knowledge.results[0]?.sourceId).toBe(faqSourceId);
-    expect(complaints.results[0]?.sourceId).toBe(complaintSourceId);
+    expect(sources.knowledge.results[0]?.sourceId).toBe(faqSourceId);
+    expect(sources.complaints.results[0]?.sourceId).toBe(complaintSourceId);
     expect(storage.readObject).toHaveBeenCalledTimes(2);
   });
 });

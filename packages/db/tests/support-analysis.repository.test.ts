@@ -34,7 +34,9 @@ const request = SupportAnalysisCreateRequestSchema.parse({
   faqDocumentId: faqId,
 });
 
-function createRepository(readyDocuments: readonly { id: string; workspaceId: string }[]) {
+function createRepository(
+  readyDocuments: readonly { id: string; workspaceId: string }[],
+) {
   const transaction = {
     $executeRaw: vi.fn(async () => 1),
     document: {
@@ -85,6 +87,75 @@ function createRepository(readyDocuments: readonly { id: string; workspaceId: st
   return {
     repository: createSupportAnalysisRepository(client as unknown as PrismaClient),
     transaction,
+  };
+}
+
+function createRetryRepository() {
+  const researchId = "00000000-0000-4000-8000-000000000051";
+  const responseId = "00000000-0000-4000-8000-000000000052";
+  const reportingId = "00000000-0000-4000-8000-000000000053";
+  const retryAnalysisId = "00000000-0000-4000-8000-000000000061";
+  const analysis = {
+    id: retryAnalysisId,
+    workspaceId,
+    agentExecutionId: "00000000-0000-4000-8000-000000000062",
+    status: "partial",
+    sources: [],
+    agentExecution: {
+      tasks: [
+        {
+          id: researchId,
+          status: "succeeded",
+          dependencies: [],
+        },
+        {
+          id: responseId,
+          status: "failed",
+          dependencies: [{ dependsOnTaskId: researchId }],
+        },
+        {
+          id: reportingId,
+          status: "succeeded",
+          dependencies: [
+            { dependsOnTaskId: researchId },
+            { dependsOnTaskId: responseId },
+          ],
+        },
+      ],
+    },
+  };
+  const transaction = {
+    $executeRaw: vi.fn(async () => 1),
+    supportAnalysis: {
+      findFirst: vi.fn(async () => analysis),
+      updateMany: vi.fn(async () => ({ count: 1 })),
+    },
+    agentExecution: {
+      updateMany: vi.fn(async () => ({ count: 1 })),
+    },
+    agentTask: {
+      updateMany: vi.fn(async () => ({ count: 2 })),
+    },
+    supportReport: {
+      deleteMany: vi.fn(async () => ({ count: 1 })),
+    },
+    outboxEvent: {
+      create: vi.fn(async () => ({ id: "retry-event" })),
+    },
+  };
+  const client = {
+    $transaction: vi.fn(
+      async <T>(operation: (value: typeof transaction) => Promise<T>) =>
+        operation(transaction),
+    ),
+  };
+  return {
+    analysis,
+    repository: createSupportAnalysisRepository(client as unknown as PrismaClient),
+    transaction,
+    researchId,
+    responseId,
+    reportingId,
   };
 }
 
@@ -170,5 +241,84 @@ describe("support analysis source isolation", () => {
       expect(source).not.toHaveProperty("analysisId");
       expect(source).not.toHaveProperty("documentId");
     }
+  });
+
+  it("retries the failed step and dependents while preserving completed prerequisites", async () => {
+    const { analysis, repository, transaction, researchId, responseId, reportingId } =
+      createRetryRepository();
+
+    await withVerifiedWorkspaceMember({ userId, workspaceId }, () =>
+      repository.retryFailed({ userId, workspaceId }, analysis.id),
+    );
+
+    const reset = transaction.agentTask.updateMany.mock.calls[0]?.[0];
+    expect(reset?.where).toMatchObject({
+      id: { in: [responseId, reportingId] },
+      executionId: analysis.agentExecutionId,
+      workspaceId,
+    });
+    expect(reset?.data).toMatchObject({
+      status: "pending",
+      retryCount: 0,
+    });
+    expect(reset?.data.output).toBeDefined();
+    expect(transaction.supportAnalysis.updateMany).toHaveBeenCalledOnce();
+    expect(transaction.agentExecution.updateMany).toHaveBeenCalledOnce();
+    expect(transaction.outboxEvent.create).toHaveBeenCalledOnce();
+    expect(transaction.supportReport.deleteMany).toHaveBeenCalledOnce();
+    expect(reset?.where.id.in).not.toContain(researchId);
+  });
+
+  it("does not duplicate or overwrite a decided draft while finalizing a retry", async () => {
+    const transaction = {
+      $executeRaw: vi.fn(async () => 1),
+      supportAnalysis: {
+        findFirst: vi.fn(async () => ({ id: faqId, status: "running" })),
+        update: vi.fn(async () => ({ id: faqId })),
+      },
+      supportReport: {
+        upsert: vi.fn(async () => ({ id: "report-id" })),
+      },
+      replyDraft: {
+        findFirst: vi.fn(async () => ({ id: "approved-draft", status: "approved" })),
+        create: vi.fn(async () => ({ id: "new-draft" })),
+        updateMany: vi.fn(async () => ({ count: 0 })),
+      },
+    };
+    const client = {
+      $transaction: vi.fn(
+        async <T>(operation: (value: typeof transaction) => Promise<T>) =>
+          operation(transaction),
+      ),
+    };
+    const repository = createSupportAnalysisRepository(
+      client as unknown as PrismaClient,
+    );
+
+    await withVerifiedWorkspaceMember({ userId, workspaceId }, () =>
+      repository.finalize({ userId, workspaceId }, "execution-id", {
+        status: "succeeded",
+        errorCode: null,
+        report: {
+          summary: "Completed.",
+          findings: [],
+          incompleteTasks: [],
+          failedTasks: [],
+          missingKnowledge: false,
+          warnings: [],
+        },
+        drafts: [
+          {
+            complaintSourceId: complaintId,
+            content: "Updated generated text.",
+            evidenceSourceIds: [],
+            unsupportedClaims: [],
+          },
+        ],
+      }),
+    );
+
+    expect(transaction.replyDraft.create).not.toHaveBeenCalled();
+    expect(transaction.replyDraft.updateMany).not.toHaveBeenCalled();
   });
 });

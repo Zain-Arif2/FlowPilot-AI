@@ -146,7 +146,7 @@ const services = {
   },
 };
 const app = createApp(config, services);
-const server = app.listen(config.API_PORT, "0.0.0.0", () => {
+const server = app.listen(config.API_PORT, process.env.API_HOST ?? "0.0.0.0", () => {
   apiLogger.info({ port: config.API_PORT }, "FlowPilot API listening");
 });
 

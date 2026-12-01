@@ -40,6 +40,8 @@ import {
   createSupportAnalysisProcessor,
 } from "./processors/support-analysis.processor.js";
 
+const OUTBOX_DISPATCH_INTERVAL_MS = 5_000;
+
 export async function startWorkerFoundation(): Promise<void> {
   const required = (name: string): string => {
     const value = process.env[name];
@@ -111,10 +113,6 @@ export async function startWorkerFoundation(): Promise<void> {
     );
   };
   runtime.connection.on("error", handleRedisError);
-  runtime.workflowEvents.on("error", handleRedisError);
-  runtime.outboxEvents.on("error", handleRedisError);
-  runtime.documentEvents.on("error", handleRedisError);
-  runtime.cleanupEvents.on("error", handleRedisError);
   try {
     await waitForRedisReadyAndPing(runtime.connection, redisTarget);
   } catch (error) {
@@ -186,9 +184,8 @@ export async function startWorkerFoundation(): Promise<void> {
   const agentRepository = createAgentRepository(prisma);
   const supportAnalyses = createSupportAnalysisRepository(prisma);
   const supportTools = createSupportAgentTools(supportAnalyses, storage);
-  const agentTools = createAgentToolRegistry(
-    (context) => supportTools.searchApprovedKnowledge(context),
-    (context) => supportTools.readComplaintSources(context),
+  const agentTools = createAgentToolRegistry((context, signal) =>
+    supportTools.readAnalysisSources(context, signal),
   );
   const agentOrchestrator = createAgentOrchestrator({
     repository: agentRepository,
@@ -250,7 +247,7 @@ export async function startWorkerFoundation(): Promise<void> {
     }
   };
   await dispatch();
-  const dispatchTimer = setInterval(() => void dispatch(), 1_000);
+  const dispatchTimer = setInterval(() => void dispatch(), OUTBOX_DISPATCH_INTERVAL_MS);
 
   let shutdownTask: Promise<void> | undefined;
   const shutdown = async (): Promise<void> => {

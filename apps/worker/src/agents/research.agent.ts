@@ -1,9 +1,8 @@
 import { ResearchOutputSchema } from "@flowpilot/shared";
 import type { AgentModel, BeforeAgentRequest } from "./model.js";
 import {
-  ComplaintReadOutputSchema,
+  AnalysisSourcesOutputSchema,
   executeAgentTool,
-  KnowledgeSearchOutputSchema,
   type AgentToolRegistry,
   type AgentToolContext,
 } from "./tools/registry.js";
@@ -27,30 +26,18 @@ export async function runResearchAgent(
 ): Promise<unknown> {
   const { goal } = ResearchInputSchema.parse(input);
 
-  const [search, complaints] = await Promise.all([
-    executeAgentTool(
-      options.agents,
-      options.tools,
-      options.agent.id,
-      "knowledge.search_approved",
-      { query: goal },
-      context,
-    ),
-    executeAgentTool(
-      options.agents,
-      options.tools,
-      options.agent.id,
-      "support.read_complaints",
-      {},
-      context,
-    ),
-  ]);
-  const searchResult = KnowledgeSearchOutputSchema.parse(search);
-  const complaintResult = ComplaintReadOutputSchema.parse(complaints);
+  const sourceResults = await executeAgentTool(
+    options.agents,
+    options.tools,
+    options.agent.id,
+    "support.read_analysis_sources",
+    {},
+    context,
+  );
+  const { knowledge: searchResult, complaints: complaintResult } =
+    AnalysisSourcesOutputSchema.parse(sourceResults);
   const approvedKnowledge = searchResult.available ? searchResult.results : [];
-  const complaintSources = complaintResult.available
-    ? complaintResult.results
-    : [];
+  const complaintSources = complaintResult.available ? complaintResult.results : [];
   if (approvedKnowledge.length === 0 && complaintSources.length === 0) {
     return ResearchOutputSchema.parse({
       findings: [],

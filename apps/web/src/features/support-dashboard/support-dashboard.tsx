@@ -51,6 +51,55 @@ function statusLabel(status: SupportAnalysisDto["status"]): string {
   }
 }
 
+function taskName(agentId: SupportAnalysisDto["tasks"][number]["agentId"]): string {
+  switch (agentId) {
+    case "research":
+      return "Reviewing files";
+    case "response":
+      return "Preparing reply drafts";
+    case "reporting":
+      return "Preparing the report";
+  }
+}
+
+function taskStatusText(task: SupportAnalysisDto["tasks"][number]): string {
+  if (task.status === "succeeded") return "Complete";
+  if (task.errorCode === "PROVIDER_RATE_LIMITED") {
+    return "AI provider rate limit reached. Wait before starting another analysis.";
+  }
+  if (task.errorCode === "TOOL_TIMEOUT") {
+    return "An analysis tool timed out. Check data-service responsiveness before retrying.";
+  }
+  if (task.errorCode === "TOOL_UNAVAILABLE") {
+    return "A database or file-storage service was temporarily unavailable.";
+  }
+  if (task.errorCode === "DEPENDENCY_FAILED") {
+    return "Not run because a required task failed.";
+  }
+  if (task.status === "failed") {
+    return task.errorCode
+      ? `Failed (${task.errorCode}).`
+      : "Failed; no error code was recorded.";
+  }
+  if (task.status === "blocked") return "Blocked by a prerequisite.";
+  if (task.status === "skipped") return "Skipped.";
+  if (task.status === "running") return "In progress";
+  return "Waiting to start";
+}
+
+function analysisErrorText(errorCode: string | null): string | null {
+  switch (errorCode) {
+    case "PLAN_TOO_DEEP":
+      return "The task plan exceeded its safety limit before research started. No drafts were generated.";
+    case "INVALID_MODEL_OUTPUT":
+      return "The analysis model returned an invalid response. No drafts were generated.";
+    case "PROVIDER_RATE_LIMITED":
+      return "The AI provider rate limit was reached before analysis could finish.";
+    default:
+      return null;
+  }
+}
+
 export function SupportDashboard({
   workspace,
   documents,
@@ -415,6 +464,30 @@ export function SupportDashboard({
     }
   }
 
+  async function retryFailedStep() {
+    if (!activeAnalysis || !canPrepare) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const retried = await apiRequest(
+        `${workspacePath}/analyses/${encodeURIComponent(activeAnalysis.id)}/retry`,
+        SupportAnalysisSchema,
+        { method: "POST" },
+      );
+      setActiveAnalysis(retried);
+      setAnalyses((current) =>
+        current.map((analysis) => (analysis.id === retried.id ? retried : analysis)),
+      );
+      setStep(2);
+      setNotice("Retry queued. Completed steps will be reused.");
+    } catch (cause) {
+      setError(getErrorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (loading) {
     return (
       <div
@@ -703,16 +776,8 @@ export function SupportDashboard({
                   key={task.id}
                   className="flex items-center justify-between rounded-lg bg-[#f7f6fb] p-3 text-sm"
                 >
-                  <span>
-                    {task.agentId === "research" ? "Reviewing files" : null}
-                    {task.agentId === "response" ? "Preparing reply drafts" : null}
-                    {task.agentId === "reporting" ? "Preparing the report" : null}
-                  </span>
-                  <span className="text-[#686876]">
-                    {task.status === "succeeded"
-                      ? "Complete"
-                      : (task.errorCode ?? task.status)}
-                  </span>
+                  <span>{taskName(task.agentId)}</span>
+                  <span className="text-[#686876]">{taskStatusText(task)}</span>
                 </li>
               ))}
               {activeAnalysis.tasks.length === 0 ? (
@@ -748,6 +813,35 @@ export function SupportDashboard({
                 </p>
               </CardHeader>
               <CardContent className="space-y-3">
+                {analysisErrorText(activeAnalysis.errorCode) ? (
+                  <p role="alert" className="text-sm text-amber-800">
+                    {analysisErrorText(activeAnalysis.errorCode)}
+                  </p>
+                ) : null}
+                {activeAnalysis.tasks.length > 0 ? (
+                  <ul aria-label="Analysis task statuses" className="space-y-2">
+                    {activeAnalysis.tasks.map((task) => (
+                      <li
+                        key={task.id}
+                        className="flex flex-col gap-1 rounded-lg bg-[#f7f6fb] p-3 text-sm sm:flex-row sm:justify-between"
+                      >
+                        <span className="font-medium">{taskName(task.agentId)}</span>
+                        <span className="text-[#686876]">{taskStatusText(task)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {canPrepare &&
+                ["partial", "failed"].includes(activeAnalysis.status) &&
+                activeAnalysis.tasks.some((task) => task.status === "failed") ? (
+                  <Button
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void retryFailedStep()}
+                  >
+                    Retry failed step
+                  </Button>
+                ) : null}
                 {activeAnalysis.report.findings.map((finding, index) => (
                   <div
                     key={`${finding.sourceId}-${index}`}
@@ -775,8 +869,11 @@ export function SupportDashboard({
               </CardContent>
             </Card>
           ) : (
-            <Card className="p-5 text-sm text-[#686876]">
-              The report is unavailable. Check the task statuses and try again later.
+            <Card role="alert" className="p-5 text-sm text-amber-800">
+              {analysisErrorText(activeAnalysis.errorCode) ??
+                (activeAnalysis.errorCode
+                  ? `The analysis failed (${activeAnalysis.errorCode}).`
+                  : "The report is unavailable. Check the task statuses and try again later.")}
             </Card>
           )}
 

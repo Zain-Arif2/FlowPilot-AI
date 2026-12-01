@@ -8,8 +8,7 @@ import {
 } from "../src/repositories/support-analysis.repository.js";
 import { TenantAccessError } from "../src/tenant-transaction.js";
 
-const confirmation =
-  "I_CONFIRM_THESE_ARE_DISPOSABLE_NON_PRODUCTION_SERVICES";
+const confirmation = "I_CONFIRM_THESE_ARE_DISPOSABLE_NON_PRODUCTION_SERVICES";
 if (process.env.FLOWPILOT_TEST_CONFIRM_NON_PRODUCTION !== confirmation) {
   throw new Error(
     "Set the existing non-production confirmation sentinel before running this database integration test.",
@@ -18,14 +17,16 @@ if (process.env.FLOWPILOT_TEST_CONFIRM_NON_PRODUCTION !== confirmation) {
 
 for (const name of ["DATABASE_URL", "MIGRATION_URL"] as const) {
   const value = process.env[name];
-  if (!value) throw new Error(`${name} is required for support analysis integration tests.`);
+  if (!value)
+    throw new Error(`${name} is required for support analysis integration tests.`);
   if (new URL(value).hostname.endsWith(".neon.tech") === false) {
     throw new Error(`${name} must point to the confirmed Neon dev endpoint.`);
   }
 }
 
 const migrationUrl = process.env.MIGRATION_URL;
-if (!migrationUrl) throw new Error("MIGRATION_URL is required for integration cleanup.");
+if (!migrationUrl)
+  throw new Error("MIGRATION_URL is required for integration cleanup.");
 
 const migrationClient = new PrismaClient({
   datasources: { db: { url: migrationUrl } },
@@ -70,7 +71,11 @@ beforeAll(async () => {
   await migrationClient.workspace.createMany({
     data: [
       { id: firstWorkspaceId, ownerId: firstUserId, name: "Analysis integration one" },
-      { id: secondWorkspaceId, ownerId: secondUserId, name: "Analysis integration two" },
+      {
+        id: secondWorkspaceId,
+        ownerId: secondUserId,
+        name: "Analysis integration two",
+      },
     ],
   });
   await migrationClient.workspaceMember.createMany({
@@ -186,10 +191,17 @@ describe("Neon support analysis writes and workspace isolation", () => {
     expect(
       created.sources.every(
         (source) =>
-          source.workspaceId === firstWorkspaceId &&
-          source.analysisId === created.id,
+          source.workspaceId === firstWorkspaceId && source.analysisId === created.id,
       ),
     ).toBe(true);
+    const textReferences = await repository.findAnalysisTextReferences(
+      { userId: firstUserId, workspaceId: firstWorkspaceId },
+      created.agentExecutionId,
+    );
+    expect(textReferences.map((source) => source.role).sort()).toEqual([
+      "complaint",
+      "faq",
+    ]);
 
     const persistedOutbox = await migrationClient.outboxEvent.findFirst({
       where: {
@@ -228,10 +240,12 @@ describe("Neon support analysis writes and workspace isolation", () => {
     expect(
       await repository.findById(
         { userId: secondUserId, workspaceId: secondWorkspaceId },
-        (await migrationClient.supportAnalysis.findFirstOrThrow({
-          where: { workspaceId: firstWorkspaceId },
-          select: { id: true },
-        })).id,
+        (
+          await migrationClient.supportAnalysis.findFirstOrThrow({
+            where: { workspaceId: firstWorkspaceId },
+            select: { id: true },
+          })
+        ).id,
       ),
     ).toBeNull();
 
@@ -246,5 +260,110 @@ describe("Neon support analysis writes and workspace isolation", () => {
       }),
     ).toBe(before.analyses);
     expect(await countOutboxForWorkspace(firstWorkspaceId)).toBe(before.outbox);
+  });
+
+  it("retries failed work and dependent tasks without resetting successful prerequisites", async () => {
+    const queued = await repository.createQueued(
+      { userId: firstUserId, workspaceId: firstWorkspaceId },
+      {
+        goal: "Resume the synthetic complaint analysis.",
+        complaintDocumentIds: [complaintDocumentId],
+        faqDocumentId,
+      },
+    );
+    const researchId = randomUUID();
+    const responseId = randomUUID();
+    const reportingId = randomUUID();
+    await migrationClient.agentTask.createMany({
+      data: [
+        {
+          id: researchId,
+          workspaceId: firstWorkspaceId,
+          executionId: queued.agentExecutionId,
+          agentId: "research",
+          input: { goal: "Research" },
+          output: {
+            findings: [],
+            complaintFindings: [],
+            missingKnowledge: false,
+            warnings: [],
+          },
+          status: "succeeded",
+        },
+        {
+          id: responseId,
+          workspaceId: firstWorkspaceId,
+          executionId: queued.agentExecutionId,
+          agentId: "response",
+          input: { goal: "Respond" },
+          status: "failed",
+          errorCode: "PROVIDER_UNAVAILABLE",
+        },
+        {
+          id: reportingId,
+          workspaceId: firstWorkspaceId,
+          executionId: queued.agentExecutionId,
+          agentId: "reporting",
+          input: { goal: "Report" },
+          output: {
+            summary: "Previous incomplete state.",
+            failedTaskIds: [responseId],
+            incompleteTaskIds: [],
+            missingKnowledge: false,
+          },
+          status: "succeeded",
+        },
+      ],
+    });
+    await migrationClient.agentTaskDependency.createMany({
+      data: [
+        {
+          workspaceId: firstWorkspaceId,
+          executionId: queued.agentExecutionId,
+          taskId: responseId,
+          dependsOnTaskId: researchId,
+        },
+        {
+          workspaceId: firstWorkspaceId,
+          executionId: queued.agentExecutionId,
+          taskId: reportingId,
+          dependsOnTaskId: researchId,
+        },
+        {
+          workspaceId: firstWorkspaceId,
+          executionId: queued.agentExecutionId,
+          taskId: reportingId,
+          dependsOnTaskId: responseId,
+        },
+      ],
+    });
+    await migrationClient.agentExecution.update({
+      where: {
+        workspaceId_id: {
+          workspaceId: firstWorkspaceId,
+          id: queued.agentExecutionId,
+        },
+      },
+      data: { status: "partial" },
+    });
+    await migrationClient.supportAnalysis.update({
+      where: {
+        workspaceId_id: { workspaceId: firstWorkspaceId, id: queued.id },
+      },
+      data: { status: "partial" },
+    });
+
+    const retried = await repository.retryFailed(
+      { userId: firstUserId, workspaceId: firstWorkspaceId },
+      queued.id,
+    );
+
+    expect(retried?.status).toBe("queued");
+    const statuses = new Map(
+      retried?.agentExecution.tasks.map(({ id, status }) => [id, status]),
+    );
+    expect(statuses.get(researchId)).toBe("succeeded");
+    expect(statuses.get(responseId)).toBe("pending");
+    expect(statuses.get(reportingId)).toBe("pending");
   });
 });

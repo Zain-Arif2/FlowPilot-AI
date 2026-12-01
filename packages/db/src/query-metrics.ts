@@ -28,12 +28,15 @@ export function recordDatabaseQuery(durationMs: number): void {
 
 export async function measureDatabaseQuery<T>(
   operation: () => Promise<T>,
+  phase?: string,
 ): Promise<T> {
   const startedAt = performance.now();
   try {
     return await operation();
   } finally {
-    recordDatabaseQuery(performance.now() - startedAt);
+    const durationMs = performance.now() - startedAt;
+    recordDatabaseQuery(durationMs);
+    if (phase) recordRequestTiming(phase, durationMs);
   }
 }
 
@@ -43,8 +46,6 @@ export function recordRequestTiming(name: string, durationMs: number): void {
   metrics[name] = (metrics[name] ?? 0) + durationMs;
 }
 
-export function getRequestQueryMetrics():
-  | RequestQueryMetrics
-  | undefined {
+export function getRequestQueryMetrics(): RequestQueryMetrics | undefined {
   return requestMetrics.getStore();
 }

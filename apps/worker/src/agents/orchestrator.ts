@@ -166,13 +166,11 @@ function buildTaskInput(
       };
     case "reporting": {
       const researches = tasks.filter((candidate) => candidate.agentId === "research");
-      const missingKnowledge =
-        researches.length === 0 ||
-        researches.some((candidate) => {
-          if (candidate.status !== "succeeded") return true;
-          const output = ResearchOutputSchema.safeParse(candidate.output);
-          return !output.success || output.data.missingKnowledge;
-        });
+      const missingKnowledge = researches.some((candidate) => {
+        if (candidate.status !== "succeeded") return false;
+        const output = ResearchOutputSchema.safeParse(candidate.output);
+        return !output.success || output.data.missingKnowledge;
+      });
       return {
         goal: execution.goal,
         taskSummaries: reportingSummaries(tasks, task.id),
@@ -342,15 +340,18 @@ async function executeTask(
       return;
     } catch (error) {
       const retryable =
-        error instanceof OpenRouterError &&
-        (error.code === "PROVIDER_UNAVAILABLE" ||
-          error.code === "INVALID_STRUCTURED_OUTPUT");
+        (error instanceof OpenRouterError &&
+          (error.code === "PROVIDER_UNAVAILABLE" ||
+            error.code === "INVALID_STRUCTURED_OUTPUT")) ||
+        (error instanceof AgentToolError &&
+          (error.code === "TOOL_TIMEOUT" || error.code === "TOOL_UNAVAILABLE"));
       if (
         retryable &&
         attempt < AGENT_LIMITS.maxRetriesPerTask &&
         (await dependencies.repository.markTaskRetry(context, execution.id, task.id))
           .count === 1
       ) {
+        await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** attempt));
         const reclaimed = await dependencies.repository.markTaskRunning(
           context,
           execution.id,

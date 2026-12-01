@@ -42,7 +42,9 @@ export function createSupportAnalysisRouter(
       }
       response
         .status(200)
-        .json(SupportAnalysisListSchema.parse(await service.list(user.id, workspaceId)));
+        .json(
+          SupportAnalysisListSchema.parse(await service.list(user.id, workspaceId)),
+        );
     },
   );
 
@@ -80,6 +82,24 @@ export function createSupportAnalysisRouter(
     },
   );
 
+  router.post(
+    "/:workspaceId/analyses/:analysisId/retry",
+    authorizeWorkspace,
+    requireWorkspaceRole("admin", "member"),
+    async (request, response) => {
+      const user = request.authUser;
+      const { workspaceId, analysisId } = request.params;
+      if (!user || typeof workspaceId !== "string") {
+        throw new HttpError(404, "NOT_FOUND", "Workspace was not found.");
+      }
+      if (typeof analysisId !== "string" || !UuidSchema.safeParse(analysisId).success) {
+        throw new HttpError(404, "NOT_FOUND", "Analysis was not found.");
+      }
+      const analysis = await service.retry(user.id, workspaceId, analysisId);
+      response.status(202).json(SupportAnalysisSchema.parse(analysis));
+    },
+  );
+
   router.patch(
     "/:workspaceId/replies/:replyId",
     authorizeWorkspace,
@@ -96,12 +116,11 @@ export function createSupportAnalysisRouter(
       const input = parseInput(ReplyDraftEditRequestSchema, request.body);
       response
         .status(200)
-        .json(ReplyDraftSchema.parse(await service.updateReply(
-          user.id,
-          workspaceId,
-          replyId,
-          input,
-        )));
+        .json(
+          ReplyDraftSchema.parse(
+            await service.updateReply(user.id, workspaceId, replyId, input),
+          ),
+        );
     },
   );
 
@@ -121,12 +140,11 @@ export function createSupportAnalysisRouter(
       const input = parseInput(ReplyDecisionRequestSchema, request.body);
       response
         .status(200)
-        .json(ReplyDraftSchema.parse(await service.decideReply(
-          user.id,
-          workspaceId,
-          replyId,
-          input,
-        )));
+        .json(
+          ReplyDraftSchema.parse(
+            await service.decideReply(user.id, workspaceId, replyId, input),
+          ),
+        );
     },
   );
 

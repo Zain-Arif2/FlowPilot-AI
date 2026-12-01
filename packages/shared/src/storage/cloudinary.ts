@@ -258,9 +258,7 @@ export function createCloudinaryStorage(config: CloudinaryStorageConfig) {
         resourceType: CLOUDINARY_RESOURCE_TYPE,
         deliveryType: CLOUDINARY_DELIVERY_TYPE,
         format:
-          typeof response.format === "string"
-            ? response.format
-            : reference.format,
+          typeof response.format === "string" ? response.format : reference.format,
         bytes: response.bytes,
         version: typeof response.version === "number" ? response.version : null,
         assetId: typeof response.asset_id === "string" ? response.asset_id : null,
@@ -299,6 +297,7 @@ export function createCloudinaryStorage(config: CloudinaryStorageConfig) {
   async function downloadAsset(
     reference: CloudinaryAssetReference,
     ttlSeconds: number,
+    signal?: AbortSignal,
   ): Promise<Uint8Array> {
     const signed = createSignedDownloadUrl(reference, ttlSeconds);
     let response: Response;
@@ -306,7 +305,9 @@ export function createCloudinaryStorage(config: CloudinaryStorageConfig) {
       response = await fetch(signed.url, {
         method: "GET",
         redirect: "follow",
-        signal: AbortSignal.timeout(30_000),
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(30_000)])
+          : AbortSignal.timeout(30_000),
       });
     } catch (error) {
       throw new CloudinaryStorageError("STORAGE_UNAVAILABLE", error);
@@ -323,9 +324,7 @@ export function createCloudinaryStorage(config: CloudinaryStorageConfig) {
     return new Uint8Array(await response.arrayBuffer());
   }
 
-  async function deleteAsset(
-    reference: CloudinaryAssetReference,
-  ): Promise<void> {
+  async function deleteAsset(reference: CloudinaryAssetReference): Promise<void> {
     try {
       const result = await cloudinary.uploader.destroy(
         assertPublicId(reference.publicId),

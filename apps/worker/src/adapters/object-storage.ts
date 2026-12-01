@@ -1,11 +1,15 @@
-import { createCloudinaryStorage, type CloudinaryStorageConfig, createDocumentSourcePublicId as createDocumentSourceKey, createDocumentTextPublicId as createDocumentTextKey, createExecutionArtifactPublicId as createExecutionArtifactKey, CLOUDINARY_RESOURCE_TYPE, CLOUDINARY_DELIVERY_TYPE } from "@flowpilot/shared/storage/cloudinary";
+import {
+  createCloudinaryStorage,
+  type CloudinaryStorageConfig,
+  createDocumentSourcePublicId as createDocumentSourceKey,
+  createDocumentTextPublicId as createDocumentTextKey,
+  createExecutionArtifactPublicId as createExecutionArtifactKey,
+  CLOUDINARY_RESOURCE_TYPE,
+  CLOUDINARY_DELIVERY_TYPE,
+} from "@flowpilot/shared/storage/cloudinary";
 
 // Re-export key-generation helpers for the worker processor.
-export {
-  createDocumentSourceKey,
-  createDocumentTextKey,
-  createExecutionArtifactKey,
-};
+export { createDocumentSourceKey, createDocumentTextKey, createExecutionArtifactKey };
 
 export type WorkerStorageConfig = CloudinaryStorageConfig;
 
@@ -22,20 +26,37 @@ export function createWorkerObjectStorage(config: WorkerStorageConfig) {
     // Preserve original Cloudinary storage methods
     ...storage,
     // Generic object storage API expected by workers
-    async readObject(publicId: string): Promise<Uint8Array> {
+    async readObject(publicId: string, signal?: AbortSignal): Promise<Uint8Array> {
       return storage.downloadAsset(
-        { publicId, resourceType: CLOUDINARY_RESOURCE_TYPE, deliveryType: CLOUDINARY_DELIVERY_TYPE, format: "" },
+        {
+          publicId,
+          resourceType: CLOUDINARY_RESOURCE_TYPE,
+          deliveryType: CLOUDINARY_DELIVERY_TYPE,
+          format: "",
+        },
         300,
+        signal,
       );
     },
-    async putObject({ key, body }: { key: string; body: Uint8Array; mediaType: string }): Promise<void> {
+    async putObject({
+      key,
+      body,
+    }: {
+      key: string;
+      body: Uint8Array;
+      mediaType: string;
+    }): Promise<void> {
       await storage.uploadAsset({ publicId: key, body });
     },
     async deleteObject(key: string): Promise<void> {
-      await storage.deleteAsset({ publicId: key, resourceType: CLOUDINARY_RESOURCE_TYPE, deliveryType: CLOUDINARY_DELIVERY_TYPE, format: "" });
+      await storage.deleteAsset({
+        publicId: key,
+        resourceType: CLOUDINARY_RESOURCE_TYPE,
+        deliveryType: CLOUDINARY_DELIVERY_TYPE,
+        format: "",
+      });
     },
   } as const;
 }
-
 
 export type ReturnTypeOfWorkerStorage = ReturnType<typeof createWorkerObjectStorage>;

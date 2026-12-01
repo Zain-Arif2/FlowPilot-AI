@@ -91,6 +91,102 @@ const completedAnalysis: SupportAnalysisDto = {
   updatedAt: "2026-01-01T00:01:00.000Z",
 };
 
+const rateLimitedAnalysis: SupportAnalysisDto = {
+  ...completedAnalysis,
+  status: "partial",
+  tasks: [
+    {
+      id: "00000000-0000-4000-8000-000000000071",
+      agentId: "research",
+      status: "failed",
+      errorCode: "PROVIDER_RATE_LIMITED",
+    },
+    {
+      id: "00000000-0000-4000-8000-000000000072",
+      agentId: "response",
+      status: "blocked",
+      errorCode: "DEPENDENCY_FAILED",
+    },
+    {
+      id: "00000000-0000-4000-8000-000000000073",
+      agentId: "reporting",
+      status: "succeeded",
+      errorCode: null,
+    },
+  ],
+  report: {
+    summary: "One task failed and one dependent task could not run.",
+    findings: [],
+    incompleteTasks: [
+      {
+        id: "00000000-0000-4000-8000-000000000072",
+        agentId: "response",
+        status: "blocked",
+        errorCode: "DEPENDENCY_FAILED",
+      },
+    ],
+    failedTasks: [
+      {
+        id: "00000000-0000-4000-8000-000000000071",
+        agentId: "research",
+        status: "failed",
+        errorCode: "PROVIDER_RATE_LIMITED",
+      },
+    ],
+    missingKnowledge: true,
+    warnings: ["Research results are unavailable."],
+  },
+  drafts: [],
+};
+
+const planFailedAnalysis: SupportAnalysisDto = {
+  ...completedAnalysis,
+  status: "failed",
+  errorCode: "PLAN_TOO_DEEP",
+  tasks: [],
+  report: {
+    summary: "The analysis could not start.",
+    findings: [],
+    incompleteTasks: [],
+    failedTasks: [],
+    missingKnowledge: false,
+    warnings: ["Research results are unavailable."],
+  },
+  drafts: [],
+};
+
+const failedAnalysisWithoutReport: SupportAnalysisDto = {
+  ...planFailedAnalysis,
+  report: null,
+};
+
+const toolTimeoutAnalysis: SupportAnalysisDto = {
+  ...rateLimitedAnalysis,
+  tasks: rateLimitedAnalysis.tasks.map((task, index) =>
+    index === 0 ? { ...task, errorCode: "TOOL_TIMEOUT" } : task,
+  ),
+};
+
+const providerUnavailableAnalysis: SupportAnalysisDto = {
+  ...rateLimitedAnalysis,
+  tasks: rateLimitedAnalysis.tasks.map((task, index) =>
+    index === 0 ? { ...task, errorCode: "PROVIDER_UNAVAILABLE" } : task,
+  ),
+};
+
+const retryQueuedAnalysis: SupportAnalysisDto = {
+  ...rateLimitedAnalysis,
+  status: "queued",
+  errorCode: null,
+  tasks: rateLimitedAnalysis.tasks.map((task) => ({
+    ...task,
+    status: "pending",
+    errorCode: null,
+  })),
+  report: null,
+  drafts: [],
+};
+
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status: 200,
@@ -210,6 +306,25 @@ describe("support dashboard", () => {
       await screen.findByText("No analyses yet. Start one when you are ready."),
     ).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows a clear error when planning fails before a report is created", async () => {
+    installFetch(() => jsonResponse([failedAnalysisWithoutReport]));
+    render(
+      <SupportDashboard
+        workspace={workspace}
+        documents={documents}
+        onReload={async () => {}}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open analysis" }));
+
+    expect(
+      await screen.findByText(
+        "The task plan exceeded its safety limit before research started. No drafts were generated.",
+      ),
+    ).toBeTruthy();
   });
 
   it("creates an analysis only after a ready complaint, FAQ, and goal are selected", async () => {
@@ -463,6 +578,124 @@ describe("support dashboard", () => {
       "value",
       updatedDraft.content,
     );
+  });
+
+  it("explains rate-limited tasks and blocked drafts in completed results", async () => {
+    installFetch(() => jsonResponse([rateLimitedAnalysis]));
+    render(
+      <SupportDashboard
+        workspace={workspace}
+        documents={documents}
+        onReload={async () => {}}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open analysis" }));
+
+    expect(await screen.findByText(/AI provider rate limit reached/)).toBeTruthy();
+    expect(screen.getByText("Not run because a required task failed.")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "No reply drafts were produced. Review the report and task statuses above.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("explains research-tool timeouts before a user retries an analysis", async () => {
+    installFetch(() => jsonResponse([toolTimeoutAnalysis]));
+    render(
+      <SupportDashboard
+        workspace={workspace}
+        documents={documents}
+        onReload={async () => {}}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open analysis" }));
+
+    expect(
+      await screen.findByText(
+        "An analysis tool timed out. Check data-service responsiveness before retrying.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("shows a safe error code when no specific task message is defined", async () => {
+    installFetch(() => jsonResponse([providerUnavailableAnalysis]));
+    render(
+      <SupportDashboard
+        workspace={workspace}
+        documents={documents}
+        onReload={async () => {}}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open analysis" }));
+
+    expect(await screen.findByText("Failed (PROVIDER_UNAVAILABLE).")).toBeTruthy();
+  });
+
+  it("retries a failed analysis step through the workspace API", async () => {
+    const fetchMock = installFetch((url, init) => {
+      if (url.endsWith("/analyses") && init?.method !== "POST") {
+        return jsonResponse([rateLimitedAnalysis]);
+      }
+      if (url.endsWith(`/analyses/${analysisId}/retry`) && init?.method === "POST") {
+        return jsonResponse(retryQueuedAnalysis);
+      }
+      throw new Error(`Unexpected dashboard request: ${url}`);
+    });
+    render(
+      <SupportDashboard
+        workspace={workspace}
+        documents={documents}
+        onReload={async () => {}}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open analysis" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry failed step" }));
+
+    expect(
+      await screen.findByText("Retry queued. Completed steps will be reused."),
+    ).toBeTruthy();
+    expect(screen.getByText("Step 2 of 3")).toBeTruthy();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url).endsWith(`/analyses/${analysisId}/retry`) &&
+          init?.method === "POST",
+      ),
+    ).toBe(true);
+  });
+
+  it("shows planner failures without claiming that FAQ knowledge was missing", async () => {
+    installFetch(() => jsonResponse([planFailedAnalysis]));
+    render(
+      <SupportDashboard
+        workspace={workspace}
+        documents={documents}
+        onReload={async () => {}}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open analysis" }));
+
+    expect(
+      await screen.findByText(
+        /task plan exceeded its safety limit before research started/i,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(
+        "No approved FAQ evidence was available. Review the report carefully.",
+      ),
+    ).toBeNull();
+    expect(
+      screen.getByText(
+        "No reply drafts were produced. Review the report and task statuses above.",
+      ),
+    ).toBeTruthy();
   });
 
   it("lets Reviewers review evidence and decide without editing or starting analyses", async () => {

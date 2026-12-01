@@ -12,8 +12,7 @@ export const AgentIdSchema = z.enum(["research", "response", "reporting"]);
 export const AgentRoleSchema = z.enum(["research", "response", "reporting"]);
 export const AgentStatusSchema = z.enum(["enabled", "disabled"]);
 export const AgentToolIdSchema = z.enum([
-  "knowledge.search_approved",
-  "support.read_complaints",
+  "support.read_analysis_sources",
   "execution.read_task_status",
 ]);
 export const AgentExecutionStatusSchema = z.enum([
@@ -133,11 +132,7 @@ export const ReportingOutputSchema = z
   .strict();
 
 export const AgentTaskOutputSchema = z
-  .union([
-    ResearchOutputSchema,
-    ResponseOutputSchema,
-    ReportingOutputSchema,
-  ])
+  .union([ResearchOutputSchema, ResponseOutputSchema, ReportingOutputSchema])
   .nullable();
 
 export const AgentTaskHandoffSchema = z

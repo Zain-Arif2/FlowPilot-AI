@@ -298,14 +298,19 @@ export function createSupportAnalysisRepository(client: PrismaClient) {
         }
         const evidenceByDraft = input.drafts.map((draft) => ({
           ...draft,
-          evidence: draft.evidenceSourceIds.map((sourceId) => {
-            const evidence = input.report.findings.find(
-              (item) => item.sourceId === sourceId,
+          evidence: draft.evidenceSourceIds.flatMap((sourceId) => {
+            const evidence = input.report.findings.filter(
+              (item) =>
+                item.sourceRole === "faq" &&
+                item.complaintItemId === draft.complaintItemId &&
+                item.sourceId === sourceId,
             );
-            if (!evidence) {
-              throw new Error("A validated reply evidence source was not found.");
+            if (evidence.length === 0) {
+              throw new Error(
+                "Complaint-matched reply evidence was not found in the report.",
+              );
             }
-            return { sourceId, excerpt: evidence.excerpt };
+            return evidence.map((item) => ({ sourceId, excerpt: item.excerpt }));
           }),
         }));
         const reportData = {

@@ -1,12 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApprovalDetailSchema,
   ApprovalSchema,
+  SupportAnalysisListSchema,
+  WorkspaceMemberListSchema,
   type ApprovalDetailDto,
   type ApprovalDto,
   type ReportDto,
+  type SupportAnalysisDto,
+  type WorkspaceMember,
   type Workspace,
 } from "@flowpilot/shared";
 import { Check, CheckSquare, FileDiff, RefreshCw, ShieldAlert, X } from "lucide-react";
@@ -47,9 +51,94 @@ export function ApprovalsView({
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [deciding, setDeciding] = useState(false);
   const [confirmRejectOpen, setConfirmRejectOpen] = useState(false);
+  const [replyAnalyses, setReplyAnalyses] = useState<SupportAnalysisDto[]>([]);
+  const [members, setMembers] = useState<WorkspaceMember[]>([]);
+  const [loadingReplyHistory, setLoadingReplyHistory] = useState(true);
+  const [replyHistoryError, setReplyHistoryError] = useState("");
+  const replyHistoryRequestRef = useRef(0);
 
   const pendingApprovals = approvals.filter((a) => a.status === "pending");
   const pastApprovals = approvals.filter((a) => a.status !== "pending");
+  const replyDecisions = useMemo(
+    () =>
+      replyAnalyses
+        .flatMap((analysis) =>
+          analysis.drafts.flatMap((draft) => {
+            const decision = draft.decisions[draft.decisions.length - 1];
+            if (!decision || draft.status === "draft") return [];
+            const customerMessage = analysis.report?.findings.find(
+              (finding) =>
+                finding.sourceRole === "complaint" &&
+                finding.complaintItemId === draft.complaintItemId,
+            )?.excerpt;
+            const member = members.find(
+              (candidate) => candidate.userId === decision.decidedById,
+            );
+            const memberName = [member?.firstName, member?.lastName]
+              .filter((name): name is string => Boolean(name))
+              .join(" ");
+            return [
+              {
+                id: draft.id,
+                status: draft.status,
+                customerMessage:
+                  customerMessage ?? "Complaint details are unavailable.",
+                finalReply: draft.content,
+                decision,
+                decidedBy: memberName || member?.email || decision.decidedById,
+              },
+            ];
+          }),
+        )
+        .sort(
+          (left, right) =>
+            Date.parse(right.decision.decidedAt) - Date.parse(left.decision.decidedAt),
+        ),
+    [members, replyAnalyses],
+  );
+
+  const loadReplyHistory = useCallback(async () => {
+    const requestVersion = ++replyHistoryRequestRef.current;
+    setLoadingReplyHistory(true);
+    setReplyHistoryError("");
+    setReplyAnalyses([]);
+    setMembers([]);
+    try {
+      const base = `/workspaces/${encodeURIComponent(workspace.id)}`;
+      const [analysesResult, membersResult] = await Promise.allSettled([
+        apiRequest(`${base}/analyses`, SupportAnalysisListSchema),
+        apiRequest(`${base}/members`, WorkspaceMemberListSchema),
+      ]);
+      if (requestVersion !== replyHistoryRequestRef.current) return;
+      if (analysesResult.status === "rejected") throw analysesResult.reason;
+      setReplyAnalyses(analysesResult.value);
+      if (membersResult.status === "fulfilled") {
+        setMembers(membersResult.value);
+      } else {
+        setMembers([]);
+      }
+    } catch (error) {
+      if (requestVersion !== replyHistoryRequestRef.current) return;
+      const message = getErrorMessage(error);
+      setReplyHistoryError(message);
+      notify({
+        tone: "error",
+        title: "Could not load reply decisions",
+        description: message,
+      });
+    } finally {
+      if (requestVersion === replyHistoryRequestRef.current) {
+        setLoadingReplyHistory(false);
+      }
+    }
+  }, [notify, workspace.id]);
+
+  useEffect(() => {
+    void loadReplyHistory();
+    return () => {
+      replyHistoryRequestRef.current += 1;
+    };
+  }, [loadReplyHistory]);
 
   async function inspectApproval(approvalId: string) {
     setLoadingDetail(true);
@@ -126,15 +215,15 @@ export function ApprovalsView({
             Review report approvals
           </h2>
           <p className="text-sm text-[#686876]">
-            Review and approve pending report replacements before they overwrite
-            existing workspace reports.
+            Review pending report replacements and view recorded support reply decisions
+            for this workspace.
           </p>
         </div>
         <Button
           variant="outline"
           size="sm"
-          onClick={() => void onReload()}
-          disabled={loading}
+          onClick={() => void Promise.all([onReload(), loadReplyHistory()])}
+          disabled={loading || loadingReplyHistory}
         >
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
           Refresh
@@ -360,6 +449,68 @@ export function ApprovalsView({
           </Card>
         </div>
       )}
+
+      <section aria-labelledby="reply-decisions-title" className="space-y-3">
+        <div>
+          <h3 id="reply-decisions-title" className="text-lg font-semibold">
+            Approved and rejected replies
+          </h3>
+          <p className="text-sm text-[#686876]">
+            Reply decisions are recorded here; replies are never sent.
+          </p>
+        </div>
+        {loadingReplyHistory ? (
+          <div className="space-y-3" role="status" aria-label="Loading reply decisions">
+            <Skeleton className="h-32 w-full" />
+          </div>
+        ) : replyHistoryError ? (
+          <p
+            role="alert"
+            className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900"
+          >
+            Reply decisions could not be loaded: {replyHistoryError}
+          </p>
+        ) : replyDecisions.length === 0 ? (
+          <p className="rounded-xl border border-[#e6e6ee] bg-white p-4 text-sm text-[#686876]">
+            No approved or rejected replies yet.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {replyDecisions.map((reply) => (
+              <Card key={reply.id}>
+                <CardHeader className="flex flex-row items-center justify-between gap-3 pb-3">
+                  <CardTitle className="text-sm">Support reply decision</CardTitle>
+                  <Badge
+                    variant={reply.status === "approved" ? "success" : "destructive"}
+                  >
+                    {reply.status}
+                  </Badge>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-[#686876]">
+                      Customer message
+                    </p>
+                    <p className="mt-1 whitespace-pre-wrap">{reply.customerMessage}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-[#686876]">
+                      Final reply
+                    </p>
+                    <p className="mt-1 whitespace-pre-wrap">{reply.finalReply}</p>
+                  </div>
+                  <p className="text-xs text-[#686876]">
+                    Decided by {reply.decidedBy} ·{" "}
+                    <time dateTime={reply.decision.decidedAt}>
+                      {new Date(reply.decision.decidedAt).toLocaleString()}
+                    </time>
+                  </p>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+      </section>
 
       <ConfirmDialog
         open={confirmRejectOpen}

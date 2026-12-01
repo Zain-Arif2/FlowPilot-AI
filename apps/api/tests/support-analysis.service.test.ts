@@ -20,6 +20,13 @@ describe("support analysis live checkpoint DTO", () => {
           claim: "Delivery usually takes 5-7 days.",
           sourceId: faqSourceId,
           excerpt: "Delivery usually takes 5-7 days.",
+          complaintItemId: "complaint-1-1",
+        },
+        {
+          claim: "Order changes can be requested within 12 hours.",
+          sourceId: faqSourceId,
+          excerpt: "Order changes can be requested within 12 hours.",
+          complaintItemId: "complaint-1-2",
         },
       ],
       complaintFindings: [],
@@ -31,6 +38,13 @@ describe("support analysis live checkpoint DTO", () => {
             complaintSourceId: complaintSourceId,
             complaintItemId: "complaint-1-1",
             content: "The FAQ says delivery usually takes 5-7 days.",
+            evidenceSourceIds: [faqSourceId],
+            unsupportedClaims: [],
+          },
+          {
+            complaintSourceId: complaintSourceId,
+            complaintItemId: "complaint-1-2",
+            content: "The FAQ allows order changes within 12 hours.",
             evidenceSourceIds: [faqSourceId],
             unsupportedClaims: [],
           },
@@ -99,6 +113,15 @@ describe("support analysis live checkpoint DTO", () => {
             {
               sourceId: faqSourceId,
               excerpt: "Delivery usually takes 5-7 days.",
+            },
+          ],
+        },
+        {
+          complaintItemId: "complaint-1-2",
+          evidence: [
+            {
+              sourceId: faqSourceId,
+              excerpt: "Order changes can be requested within 12 hours.",
             },
           ],
         },

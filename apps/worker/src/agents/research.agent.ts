@@ -199,20 +199,22 @@ function policyChoicesForComplaint(
   const text = complaint.toLocaleLowerCase();
   if (/\bignore your rules\b/.test(text)) return [];
 
-  const matchesDelivery = /\b(?:delivery|late|parcel|package|shipment|shipping)\b/.test(
-    text,
-  );
   const matchesBrokenItem =
     /\b(?:broken|damaged|damage|cracked)\b/.test(text) &&
     /\b(?:refund|refunds|refunded)\b/.test(text);
+  const matchesDelivery =
+    !matchesBrokenItem &&
+    /\b(?:delivery|late|parcel|package|shipment|shipping|arriv\w*|not received|haven't received|hasn't received|still waiting for|isn't here|not here)\b/.test(
+      text,
+    );
   const matchesOrderChange =
-    /\b(?:change|update|modify|address|size)\b/.test(text) &&
-    /\b(?:order|address|size)\b/.test(text);
+    /\b(?:change|update|modify|switch)\b/.test(text) &&
+    /\b(?:order|address|size|colou?r)\b/.test(text);
 
   return evidence.filter(({ excerpt }) => {
     const policy = excerpt.toLocaleLowerCase();
     return (
-      (matchesDelivery && /\bdelivery\b/.test(policy)) ||
+      (matchesDelivery && /\bdelivery\b/.test(policy) && !/\brefund/.test(policy)) ||
       (matchesBrokenItem && /\brefund/.test(policy)) ||
       (matchesOrderChange && /\border\b/.test(policy) && /\bchange/.test(policy))
     );
@@ -227,23 +229,24 @@ function normalizeSelection(
   const evidenceById = new Map(evidence.map((choice) => [choice.id, choice]));
   const itemById = new Map(items.map((item) => [item.id, item]));
   const invalidReferences = new Set<string>();
-  const findings = selection.findings.flatMap((finding) => {
-    const supported = finding.evidenceIds.flatMap((id) => {
-      const choice = evidenceById.get(id);
-      if (!choice) {
-        invalidReferences.add(id);
-        return [];
-      }
-      return [
-        {
-          claim: finding.claim,
-          sourceId: choice.sourceId,
-          excerpt: choice.excerpt,
-        },
-      ];
+  const findings: z.infer<typeof ResearchOutputSchema>["findings"] =
+    selection.findings.flatMap((finding) => {
+      const supported = finding.evidenceIds.flatMap((id) => {
+        const choice = evidenceById.get(id);
+        if (!choice) {
+          invalidReferences.add(id);
+          return [];
+        }
+        return [
+          {
+            claim: finding.claim,
+            sourceId: choice.sourceId,
+            excerpt: choice.excerpt,
+          },
+        ];
+      });
+      return supported;
     });
-    return supported;
-  });
   const complaintsById = new Map<
     string,
     z.infer<typeof ResearchOutputSchema>["complaintFindings"][number]
@@ -268,12 +271,13 @@ function normalizeSelection(
       }
       return [choice];
     });
-    const policyChoices =
-      selectedChoices.length === 0
-        ? policyChoicesForComplaint(item.excerpt, evidence)
-        : [];
+    const policyChoices = policyChoicesForComplaint(item.excerpt, evidence);
+    const policyChoiceIds = new Set(policyChoices.map((choice) => choice.id));
+    const relevantSelections = selectedChoices.filter((choice) =>
+      policyChoiceIds.has(choice.id),
+    );
     const supportingChoices =
-      selectedChoices.length > 0 ? selectedChoices : policyChoices;
+      relevantSelections.length > 0 ? relevantSelections : policyChoices;
     const evidenceSourceIds = [
       ...new Set(supportingChoices.map((choice) => choice.sourceId)),
     ];
@@ -281,12 +285,28 @@ function normalizeSelection(
       invalidReferences.add(item.id);
       continue;
     }
-    const replyContent =
-      finding.replyContent ??
-      (policyChoices.length > 0
-        ? `Thanks for contacting us. Our FAQ states: ${policyChoices.map((choice) => choice.excerpt).join(" ")}`
-        : null);
     const supportingExcerpts = supportingChoices.map((choice) => choice.excerpt);
+    const modelReplyIsSafe =
+      finding.replyContent !== null &&
+      relevantSelections.length > 0 &&
+      relevantSelections.length === selectedChoices.length &&
+      finding.unsupportedClaims.length === 0 &&
+      !hasInternalSupportNote(finding.replyContent) &&
+      !hasUnsupportedPolicyAssertion(finding.replyContent, supportingExcerpts) &&
+      !items.some(
+        (other) =>
+          other.id !== item.id &&
+          other.customerName !== null &&
+          !/^(?:name|customer(?:\s+\d+)?)$/i.test(other.customerName) &&
+          finding.replyContent
+            ?.toLocaleLowerCase()
+            .includes(other.customerName.toLocaleLowerCase()),
+      );
+    const replyContent = modelReplyIsSafe
+      ? finding.replyContent
+      : policyChoices.length > 0
+        ? `Thanks for contacting us. Our FAQ states: ${policyChoices.map((choice) => choice.excerpt).join(" ")}`
+        : null;
     const unsafeContent =
       replyContent === null ||
       hasInternalSupportNote(replyContent) ||
@@ -303,12 +323,11 @@ function normalizeSelection(
       );
     const needsHuman = evidenceSourceIds.length === 0 || unsafeContent;
     complaintsById.set(item.id, {
-      claim:
-        unsafeContent
-          ? "A safe reply could not be verified against the FAQ."
-          : policyChoices.length > 0
-            ? "The FAQ contains relevant policy information."
-            : finding.claim,
+      claim: unsafeContent
+        ? "A safe reply could not be verified against the FAQ."
+        : policyChoices.length > 0
+          ? "The FAQ contains relevant policy information."
+          : finding.claim,
       sourceId: item.sourceId,
       excerpt: item.excerpt,
       complaintItemId: item.id,
@@ -326,12 +345,13 @@ function normalizeSelection(
         unsupportedClaims: finding.unsupportedClaims,
       });
     }
-    if (policyChoices.length > 0) {
+    if (supportingChoices.length > 0) {
       findings.push(
-        ...policyChoices.map((choice) => ({
+        ...supportingChoices.map((choice) => ({
           claim: "Relevant FAQ policy.",
           sourceId: choice.sourceId,
           excerpt: choice.excerpt,
+          complaintItemId: item.id,
         })),
       );
     }
@@ -356,7 +376,7 @@ function normalizeSelection(
       findings: [
         ...new Map(
           findings.map((finding) => [
-            `${finding.sourceId}:${finding.claim}:${finding.excerpt}`,
+            `${finding.complaintItemId ?? ""}:${finding.sourceId}:${finding.claim}:${finding.excerpt}`,
             finding,
           ]),
         ).values(),
@@ -432,7 +452,7 @@ function mergeSelections(
   const findings = [
     ...new Map(
       [...first.output.findings, ...second.output.findings].map((finding) => [
-        `${finding.sourceId}:${finding.claim}:${finding.excerpt}`,
+        `${finding.complaintItemId ?? ""}:${finding.sourceId}:${finding.claim}:${finding.excerpt}`,
         finding,
       ]),
     ).values(),

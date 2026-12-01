@@ -13,6 +13,7 @@ const otherWorkspaceId = "00000000-0000-4000-8000-000000000012";
 const complaintId = "00000000-0000-4000-8000-000000000031";
 const otherComplaintId = "00000000-0000-4000-8000-000000000032";
 const faqId = "00000000-0000-4000-8000-000000000033";
+const faqSourceId = "00000000-0000-4000-8000-000000000034";
 
 type NestedSourceCreate = {
   readonly id: string;
@@ -317,7 +318,22 @@ describe("support analysis source isolation", () => {
         errorCode: null,
         report: {
           summary: "Completed.",
-          findings: [],
+          findings: [
+            {
+              claim: "The customer can request an order change.",
+              sourceId: faqSourceId,
+              excerpt: "Order changes can be requested within 12 hours.",
+              sourceRole: "faq",
+              complaintItemId: "complaint-1-2",
+            },
+            {
+              claim: "Delivery usually takes 5-7 days.",
+              sourceId: faqSourceId,
+              excerpt: "Delivery usually takes 5-7 days.",
+              sourceRole: "faq",
+              complaintItemId: "complaint-1-1",
+            },
+          ],
           incompleteTasks: [],
           failedTasks: [],
           missingKnowledge: false,
@@ -327,8 +343,15 @@ describe("support analysis source isolation", () => {
           {
             complaintSourceId: complaintId,
             complaintItemId: "complaint-1-1",
-            content: "Updated generated text.",
-            evidenceSourceIds: [],
+            content: "Delivery information.",
+            evidenceSourceIds: [faqSourceId],
+            unsupportedClaims: [],
+          },
+          {
+            complaintSourceId: complaintId,
+            complaintItemId: "complaint-1-2",
+            content: "Order change information.",
+            evidenceSourceIds: [faqSourceId],
             unsupportedClaims: [],
           },
         ],
@@ -336,7 +359,29 @@ describe("support analysis source isolation", () => {
     );
 
     expect(transaction.replyDraft.createMany).toHaveBeenCalledWith(
-      expect.objectContaining({ skipDuplicates: true }),
+      expect.objectContaining({
+        skipDuplicates: true,
+        data: expect.arrayContaining([
+          expect.objectContaining({
+            complaintItemId: "complaint-1-1",
+            evidence: [
+              {
+                sourceId: faqSourceId,
+                excerpt: "Delivery usually takes 5-7 days.",
+              },
+            ],
+          }),
+          expect.objectContaining({
+            complaintItemId: "complaint-1-2",
+            evidence: [
+              {
+                sourceId: faqSourceId,
+                excerpt: "Order changes can be requested within 12 hours.",
+              },
+            ],
+          }),
+        ]),
+      }),
     );
     expect(transaction.replyDraft.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({

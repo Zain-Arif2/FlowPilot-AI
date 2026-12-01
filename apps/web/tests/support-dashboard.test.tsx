@@ -18,6 +18,11 @@ import type {
 } from "@flowpilot/shared";
 import { SupportDashboard } from "../src/features/support-dashboard/support-dashboard.js";
 
+const toast = vi.hoisted(() => ({ notify: vi.fn() }));
+vi.mock("../src/components/ui/toast.js", () => ({
+  useToast: () => ({ notify: toast.notify }),
+}));
+
 const workspace: Workspace = {
   id: "00000000-0000-4000-8000-000000000011",
   ownerId: "00000000-0000-4000-8000-000000000001",
@@ -260,6 +265,7 @@ function installFetch(
 
 afterEach(() => {
   cleanup();
+  toast.notify.mockClear();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -405,8 +411,11 @@ describe("support dashboard", () => {
     expect(await screen.findByRole("alert")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Retry loading analyses" }));
 
+    expect(await screen.findByText("No analyses yet")).toBeTruthy();
     expect(
-      await screen.findByText("No analyses yet. Start one when you are ready."),
+      screen.getByText(
+        "Start a new analysis when you are ready. Completed work will appear here.",
+      ),
     ).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -438,6 +447,45 @@ describe("support dashboard", () => {
     for (const waitingStep of progress.querySelectorAll('li[data-status="waiting"]')) {
       expect(waitingStep.textContent).not.toContain("elapsed");
     }
+    expect(screen.queryByRole("button", { name: "Review reply drafts" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
+  it("shows an unanswerable complaint as a needs-human card without opening review", async () => {
+    const needsHumanAnalysis: SupportAnalysisDto = {
+      ...completedAnalysis,
+      complaintItemCount: 1,
+      drafts: [],
+      report: {
+        ...completedAnalysis.report!,
+        findings: [
+          {
+            claim: "The FAQ does not answer this question.",
+            sourceId: "00000000-0000-4000-8000-000000000081",
+            excerpt: "Is this backpack covered by a lifetime warranty?",
+            sourceRole: "complaint",
+            complaintItemId: "complaint-1-1",
+            needsHuman: true,
+          },
+        ],
+      },
+    };
+    installFetch(() => jsonResponse([needsHumanAnalysis]));
+    render(
+      <SupportDashboard
+        workspace={workspace}
+        documents={documents}
+        onReload={async () => {}}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open analysis" }));
+
+    expect(
+      await screen.findByText("Is this backpack covered by a lifetime warranty?"),
+    ).toBeTruthy();
+    expect(screen.getByText("Needs human review")).toBeTruthy();
+    expect(screen.getByText("Step 2 of 3")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Review reply drafts" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
@@ -831,21 +879,146 @@ describe("support dashboard", () => {
     );
 
     fireEvent.click(await screen.findByRole("button", { name: "Open analysis" }));
-    expect(
-      await screen.findByText("FAQ evidence: “We review billing questions.”"),
-    ).toBeTruthy();
+    expect(await screen.findByText("We review billing questions.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /send/i })).toBeNull();
-    fireEvent.change(screen.getByLabelText("Edit reply draft"), {
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Reply editor"), {
       target: { value: updatedDraft.content },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save and approve" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
 
     expect(
       await screen.findByText("Reply approved. It has not been sent."),
     ).toBeTruthy();
-    expect(screen.getByLabelText("Edit reply draft")).toHaveProperty(
+    expect(screen.getByLabelText("Reply draft")).toHaveProperty(
       "value",
       updatedDraft.content,
+    );
+    expect(screen.getByLabelText("Reply draft")).toHaveProperty("readOnly", true);
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
+    expect(toast.notify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tone: "success",
+        title: "Reply approved",
+      }),
+    );
+  });
+
+  it("shows a success toast when saving a draft", async () => {
+    const updatedDraft: ReplyDraftDto = {
+      ...draft,
+      content: "Updated reply text.",
+      revision: 2,
+    };
+    installFetch((url, init) => {
+      if (url.endsWith("/replies/" + replyId) && init?.method === "PATCH") {
+        return jsonResponse(updatedDraft);
+      }
+      return jsonResponse([completedAnalysis]);
+    });
+    render(
+      <SupportDashboard
+        workspace={workspace}
+        documents={documents}
+        onReload={async () => {}}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open analysis" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Reply editor"), {
+      target: { value: updatedDraft.content },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+
+    expect(await screen.findByText("Draft saved.")).toBeTruthy();
+    expect(toast.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ tone: "success", title: "Draft saved" }),
+    );
+  });
+
+  it("shows an error toast when saving a draft fails", async () => {
+    installFetch((url, init) => {
+      if (url.endsWith("/replies/" + replyId) && init?.method === "PATCH") {
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: "INTERNAL_ERROR",
+              message: "The reply could not be saved.",
+              requestId: "test-request",
+            },
+          }),
+          { status: 500, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return jsonResponse([completedAnalysis]);
+    });
+    render(
+      <SupportDashboard
+        workspace={workspace}
+        documents={documents}
+        onReload={async () => {}}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open analysis" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Reply editor"), {
+      target: { value: "A changed reply." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(toast.notify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tone: "error",
+        title: "Could not save draft",
+      }),
+    );
+    expect(screen.getByRole("button", { name: "Save draft" })).toBeTruthy();
+  });
+
+  it("shows a rejected reply as final with no further actions", async () => {
+    const rejectedDraft: ReplyDraftDto = {
+      ...draft,
+      status: "rejected",
+      decisions: [
+        {
+          revision: 1,
+          decision: "rejected",
+          decidedById: workspace.ownerId,
+          decidedAt: "2026-01-01T00:02:00.000Z",
+        },
+      ],
+    };
+    installFetch((url, init) => {
+      if (url.endsWith("/decisions") && init?.method === "POST") {
+        return jsonResponse(rejectedDraft);
+      }
+      return jsonResponse([completedAnalysis]);
+    });
+    render(
+      <SupportDashboard
+        workspace={workspace}
+        documents={documents}
+        onReload={async () => {}}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open analysis" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+
+    expect(
+      await screen.findByText("Reply rejected. It has not been sent."),
+    ).toBeTruthy();
+    expect(screen.getByText("rejected")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
+    expect(toast.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ tone: "success", title: "Reply rejected" }),
     );
   });
 
@@ -994,9 +1167,7 @@ describe("support dashboard", () => {
     expect(screen.queryByRole("button", { name: "Try sample data" })).toBeNull();
 
     fireEvent.click(await screen.findByRole("button", { name: "Open analysis" }));
-    expect(
-      await screen.findByText("FAQ evidence: “We review billing questions.”"),
-    ).toBeTruthy();
+    expect(await screen.findByText("We review billing questions.")).toBeTruthy();
     expect(screen.getByLabelText("Reply draft")).toHaveProperty("readOnly", true);
     expect(screen.queryByRole("button", { name: "Save draft" })).toBeNull();
     expect(screen.getByRole("button", { name: "Reject" })).toBeTruthy();
@@ -1013,9 +1184,10 @@ describe("support dashboard", () => {
       />,
     );
 
+    expect(await screen.findByText("No analyses yet")).toBeTruthy();
     expect(
-      await screen.findByText(
-        "No analyses yet. Ask an Admin or Member to prepare one.",
+      screen.getByText(
+        "Ask an Admin or Member to prepare an analysis for this workspace.",
       ),
     ).toBeTruthy();
   });

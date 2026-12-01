@@ -111,6 +111,7 @@ export const ResearchOutputSchema = z
             claim: z.string().trim().min(1).max(1_000),
             sourceId: UuidSchema.nullable(),
             excerpt: z.string().max(1_000).nullable(),
+            complaintItemId: z.string().trim().min(1).max(80).optional(),
           })
           .strict(),
       )

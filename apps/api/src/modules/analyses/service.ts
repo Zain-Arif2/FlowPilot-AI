@@ -110,12 +110,21 @@ function toSupportAnalysis(analysis: AnalysisRecord): SupportAnalysisDto {
       );
       if (!source) return [];
       const evidence = draft.evidenceSourceIds.flatMap((sourceId) => {
-        const finding = research.findings.find(
-          (candidate) => candidate.sourceId === sourceId,
+        return research.findings.flatMap((candidate) =>
+          candidate.complaintItemId === draft.complaintItemId &&
+          candidate.sourceId === sourceId &&
+          candidate.excerpt
+            ? [{ sourceId, excerpt: candidate.excerpt }]
+            : [],
         );
-        return finding?.excerpt ? [{ sourceId, excerpt: finding.excerpt }] : [];
       });
-      if (evidence.length !== draft.evidenceSourceIds.length) return [];
+      if (
+        draft.evidenceSourceIds.some(
+          (sourceId) => !evidence.some((candidate) => candidate.sourceId === sourceId),
+        )
+      ) {
+        return [];
+      }
       return [
         ReplyDraftSchema.parse({
           id: previewDraftId(analysis.id, draft.complaintItemId),

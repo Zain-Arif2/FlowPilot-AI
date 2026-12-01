@@ -44,7 +44,7 @@ const ADVANCED_VIEWS: readonly {
   {
     id: "approvals",
     label: "Approval Center",
-    description: "Review existing workflow approval requests.",
+    description: "Review report approvals and support reply decisions.",
     icon: CheckSquare,
   },
   {

@@ -44,6 +44,7 @@ import {
 import { Badge } from "../../components/ui/badge.js";
 import { EmptyState } from "../../components/ui/empty-state.js";
 import { Skeleton } from "../../components/ui/skeleton.js";
+import { useToast } from "../../components/ui/toast.js";
 import { mediaTypeFor, uploadWorkspaceDocument } from "../documents/upload.js";
 import { SAMPLE_COMPLAINT, SAMPLE_FAQ } from "./sample-data.js";
 
@@ -96,6 +97,30 @@ const PROGRESS_TASKS = [
 
 function canReview(analysis: SupportAnalysisDto): boolean {
   return analysis.status === "succeeded" && analysis.drafts.length > 0;
+}
+
+function needsHumanFindings(analysis: SupportAnalysisDto) {
+  const draftIds = new Set(
+    analysis.drafts.map((draft) => draft.complaintItemId).filter(Boolean),
+  );
+  return (
+    analysis.report?.findings.flatMap((finding) => {
+      if (
+        finding.sourceRole !== "complaint" ||
+        !finding.needsHuman ||
+        !finding.complaintItemId ||
+        draftIds.has(finding.complaintItemId)
+      ) {
+        return [];
+      }
+      return [
+        {
+          complaintItemId: finding.complaintItemId,
+          excerpt: finding.excerpt,
+        },
+      ];
+    }) ?? []
+  );
 }
 
 function taskProgressStatus(
@@ -274,6 +299,7 @@ export function SupportDashboard({
   onReload,
   historyOnly = false,
 }: SupportDashboardProps) {
+  const { notify } = useToast();
   const [analyses, setAnalyses] = useState<SupportAnalysisDto[]>([]);
   const [activeAnalysis, setActiveAnalysis] = useState<SupportAnalysisDto | null>(null);
   const [screen, setScreen] = useState<Screen>("home");
@@ -615,7 +641,7 @@ export function SupportDashboard({
     draft: ReplyDraftDto,
     content: string,
     decision?: "approved" | "rejected",
-  ) {
+  ): Promise<boolean> {
     setBusy(true);
     setError("");
     try {
@@ -649,11 +675,29 @@ export function SupportDashboard({
             ? "Reply approved. It has not been sent."
             : "Reply rejected. It has not been sent.",
         );
+        notify({
+          tone: "success",
+          title: decision === "approved" ? "Reply approved" : "Reply rejected",
+          description: "The decision was recorded. The reply has not been sent.",
+        });
       } else {
         setNotice("Draft saved.");
+        notify({
+          tone: "success",
+          title: "Draft saved",
+          description: "Your reply changes were saved.",
+        });
       }
+      return true;
     } catch (cause) {
-      setError(getErrorMessage(cause));
+      const message = getErrorMessage(cause);
+      setError(message);
+      notify({
+        tone: "error",
+        title: decision ? "Could not record reply decision" : "Could not save draft",
+        description: message,
+      });
+      return false;
     } finally {
       setBusy(false);
     }
@@ -1076,7 +1120,7 @@ export function SupportDashboard({
                   <span className="w-28 shrink-0 text-right text-xs text-[#686876]">
                     {progress.elapsedMs === null
                       ? "—"
-                      : formatElapsed(progress.elapsedMs)}
+                      : ` · ${formatElapsed(progress.elapsedMs)}`}
                   </span>
                 </li>
               ))}
@@ -1099,6 +1143,29 @@ export function SupportDashboard({
                     </p>
                     <p className="mt-1 whitespace-pre-wrap text-sm text-[#18181f]">
                       {draft.content}
+                    </p>
+                  </div>
+                ))}
+              </section>
+            ) : null}
+            {needsHumanFindings(activeAnalysis).length > 0 ? (
+              <section
+                aria-label="Complaints needing human review"
+                className="space-y-2"
+              >
+                <h3 className="text-sm font-semibold text-amber-900">
+                  Needs human review
+                </h3>
+                {needsHumanFindings(activeAnalysis).map((finding) => (
+                  <div
+                    key={finding.complaintItemId}
+                    className="rounded-lg border border-amber-200 bg-amber-50 p-3"
+                  >
+                    <p className="text-xs font-medium text-amber-900">
+                      Complaint · no reply draft was prepared
+                    </p>
+                    <p className="mt-1 whitespace-pre-wrap text-sm text-amber-950">
+                      {finding.excerpt}
                     </p>
                   </div>
                 ))}
@@ -1201,6 +1268,34 @@ export function SupportDashboard({
             </Card>
           )}
 
+          {needsHumanFindings(activeAnalysis).length > 0 ? (
+            <section aria-label="Complaints needing human review">
+              <Card>
+                <CardHeader>
+                  <CardTitle>Needs human review</CardTitle>
+                  <CardDescription>
+                    These complaints could not be answered safely from the FAQ.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {needsHumanFindings(activeAnalysis).map((finding) => (
+                    <div
+                      key={finding.complaintItemId}
+                      className="rounded-lg border border-amber-200 bg-amber-50 p-3"
+                    >
+                      <p className="text-sm font-medium text-amber-950">
+                        {finding.excerpt}
+                      </p>
+                      <p className="mt-1 text-xs text-amber-900">
+                        No safe reply draft was produced.
+                      </p>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            </section>
+          ) : null}
+
           {activeAnalysis.drafts.length > 0 ? (
             <div className="space-y-4">
               {activeAnalysis.drafts.map((draft, index) => {
@@ -1262,18 +1357,23 @@ function ReplyReviewCard({
   readonly onSave: (
     content: string,
     decision?: "approved" | "rejected",
-  ) => Promise<void>;
+  ) => Promise<boolean>;
 }) {
   const [content, setContent] = useState(draft.content);
   const [editing, setEditing] = useState(false);
 
   useEffect(() => {
-    if (!editing) setContent(draft.content);
-  }, [draft.content, editing]);
+    if (!editing || draft.status !== "draft") {
+      setContent(draft.content);
+      if (editing) setEditing(false);
+    }
+  }, [draft.content, draft.status, editing]);
+
+  const isEditable = editing && draft.status === "draft";
 
   async function save(decision?: "approved" | "rejected") {
-    await onSave(content, decision);
-    if (decision) setEditing(false);
+    const saved = await onSave(content, decision);
+    if (saved && decision) setEditing(false);
   }
 
   return (
@@ -1315,13 +1415,13 @@ function ReplyReviewCard({
               htmlFor={`reply-draft-${draft.id}`}
               className="text-xs font-semibold uppercase tracking-wide text-[#686876]"
             >
-              Reply {editing ? "editor" : "draft"}
+              Reply {isEditable ? "editor" : "draft"}
             </label>
             <textarea
               id={`reply-draft-${draft.id}`}
               rows={6}
               maxLength={10_000}
-              readOnly={!editing}
+              readOnly={!isEditable}
               value={content}
               onChange={(event) => setContent(event.currentTarget.value)}
               className="mt-2 min-h-36 w-full resize-y rounded-xl border border-[#d9d8e2] bg-white px-3 py-2.5 text-sm leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6d4aff]/40 read-only:bg-[#f5f5f8]"
@@ -1337,7 +1437,7 @@ function ReplyReviewCard({
             <ul className="mt-2 space-y-2">
               {draft.evidence.map((evidence) => (
                 <li
-                  key={evidence.sourceId}
+                  key={`${evidence.sourceId}-${evidence.excerpt}`}
                   className="border-l-2 border-[#b6a6f5] pl-3 text-sm leading-relaxed text-[#454253]"
                 >
                   {evidence.excerpt}
@@ -1362,7 +1462,7 @@ function ReplyReviewCard({
         ) : null}
 
         <div className="flex flex-col-reverse gap-2 border-t border-[#efeff4] pt-4 sm:flex-row sm:justify-end">
-          {canEdit ? (
+          {canEdit && draft.status === "draft" ? (
             editing ? (
               <>
                 <Button
@@ -1389,7 +1489,7 @@ function ReplyReviewCard({
               </Button>
             )
           ) : null}
-          {canDecide ? (
+          {canDecide && draft.status === "draft" ? (
             <>
               <Button
                 variant="outline"

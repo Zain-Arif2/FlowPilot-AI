@@ -4,10 +4,7 @@ import {
   ResponseOutputSchema,
   SupportReportSchema,
 } from "@flowpilot/shared";
-import {
-  withRequestQueryMetrics,
-  type RequestQueryMetrics,
-} from "@flowpilot/db";
+import { withRequestQueryMetrics, type RequestQueryMetrics } from "@flowpilot/db";
 import { workerLogger } from "../logger.js";
 import { AnalysisSourcesOutputSchema } from "../agents/tools/registry.js";
 import type {
@@ -200,6 +197,9 @@ export function createSupportAnalysisProcessor(dependencies: {
                 sourceId: finding.sourceId,
                 excerpt: finding.excerpt,
                 sourceRole: "faq" as const,
+                ...(finding.complaintItemId
+                  ? { complaintItemId: finding.complaintItemId }
+                  : {}),
               },
             ]
           : [],
@@ -213,8 +213,7 @@ export function createSupportAnalysisProcessor(dependencies: {
           ? { complaintItemId: finding.complaintItemId }
           : {}),
         ...(finding.needsHuman ||
-        (finding.complaintItemId &&
-          responseNeedsHumanIds.has(finding.complaintItemId))
+        (finding.complaintItemId && responseNeedsHumanIds.has(finding.complaintItemId))
           ? { needsHuman: true }
           : {}),
       })) ?? []),

@@ -160,6 +160,45 @@ const failedAnalysisWithoutReport: SupportAnalysisDto = {
   report: null,
 };
 
+const partialAnalysisWithDraft: SupportAnalysisDto = {
+  ...rateLimitedAnalysis,
+  drafts: [draft],
+};
+
+const runningAnalysis: SupportAnalysisDto = {
+  ...completedAnalysis,
+  status: "running",
+  errorCode: null,
+  tasks: [
+    {
+      id: "00000000-0000-4000-8000-000000000071",
+      agentId: "research",
+      status: "running",
+      errorCode: null,
+      createdAt: "2026-01-01T00:00:10.000Z",
+      updatedAt: "2026-01-01T00:00:20.000Z",
+    },
+    {
+      id: "00000000-0000-4000-8000-000000000072",
+      agentId: "response",
+      status: "pending",
+      errorCode: null,
+      createdAt: "2026-01-01T00:00:20.000Z",
+      updatedAt: "2026-01-01T00:00:20.000Z",
+    },
+    {
+      id: "00000000-0000-4000-8000-000000000073",
+      agentId: "reporting",
+      status: "pending",
+      errorCode: null,
+      createdAt: "2026-01-01T00:00:20.000Z",
+      updatedAt: "2026-01-01T00:00:20.000Z",
+    },
+  ],
+  report: null,
+  drafts: [],
+};
+
 const toolTimeoutAnalysis: SupportAnalysisDto = {
   ...rateLimitedAnalysis,
   tasks: rateLimitedAnalysis.tasks.map((task, index) =>
@@ -322,9 +361,102 @@ describe("support dashboard", () => {
 
     expect(
       await screen.findByText(
-        "The task plan exceeded its safety limit before research started. No drafts were generated.",
+        "The analysis could not be prepared safely, so file review did not start.",
       ),
     ).toBeTruthy();
+    expect(screen.getByText("Step 2 of 3")).toBeTruthy();
+    expect(screen.getByText(/No reply drafts were produced\./)).toBeTruthy();
+    const progress = screen.getByRole("list", { name: "Analysis progress" });
+    expect(progress.querySelector('li[data-status="failed"]')?.textContent).toMatch(
+      /failed\s+·\s+1m 0s elapsed/,
+    );
+    expect(progress.querySelectorAll('li[data-status="waiting"]')).toHaveLength(3);
+    for (const waitingStep of progress.querySelectorAll('li[data-status="waiting"]')) {
+      expect(waitingStep.textContent).toMatch(/waiting\s+·\s+0s elapsed/);
+    }
+    expect(screen.queryByRole("button", { name: "Review reply drafts" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
+  it("shows waiting, running, and done progress with elapsed time while analysis runs", async () => {
+    installFetch(() => jsonResponse([runningAnalysis]));
+    render(
+      <SupportDashboard
+        workspace={workspace}
+        documents={documents}
+        onReload={async () => {}}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open analysis" }));
+
+    const progress = screen.getByRole("list", { name: "Analysis progress" });
+    expect(within(progress).getByText("Preparing your analysis")).toBeTruthy();
+    expect(within(progress).getByText("Reviewing your files")).toBeTruthy();
+    expect(within(progress).getByText("Preparing reply drafts")).toBeTruthy();
+    expect(progress.querySelector('li[data-status="done"]')?.textContent).toMatch(
+      /done\s+·\s+10s elapsed/,
+    );
+    expect(progress.querySelector('li[data-status="running"]')?.textContent).toMatch(
+      /running\s+·\s+\d+m \d+s elapsed/,
+    );
+    expect(progress.querySelectorAll('li[data-status="waiting"]')).toHaveLength(2);
+    for (const waitingStep of progress.querySelectorAll('li[data-status="waiting"]')) {
+      expect(waitingStep.textContent).toMatch(/waiting\s+·\s+\d+m \d+s elapsed/);
+    }
+    expect(
+      screen.getByText(/You can leave this page and return from History/),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Review reply drafts" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
+  it("keeps a completed analysis without drafts on progress and hides review actions", async () => {
+    installFetch(() =>
+      jsonResponse([
+        {
+          ...completedAnalysis,
+          drafts: [],
+        },
+      ]),
+    );
+    render(
+      <SupportDashboard
+        workspace={workspace}
+        documents={documents}
+        onReload={async () => {}}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open analysis" }));
+
+    expect(screen.getByText("Step 2 of 3")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "The analysis finished, but no reply drafts were produced. Your files and results are saved.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Review reply drafts" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
+  it("keeps a partial failed analysis on progress even when a draft was saved", async () => {
+    installFetch(() => jsonResponse([partialAnalysisWithDraft]));
+    render(
+      <SupportDashboard
+        workspace={workspace}
+        documents={documents}
+        onReload={async () => {}}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open analysis" }));
+
+    expect(screen.getByText("Step 2 of 3")).toBeTruthy();
+    expect(screen.getByText(/1 reply draft was saved\./)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Review reply drafts" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
   it("creates an analysis only after a ready complaint, FAQ, and goal are selected", async () => {
@@ -358,7 +490,7 @@ describe("support dashboard", () => {
     expect(startButton).not.toHaveProperty("disabled", true);
     fireEvent.click(startButton);
 
-    expect(await screen.findByText("Review the plan and progress")).toBeTruthy();
+    expect(await screen.findByText("Review progress")).toBeTruthy();
     await waitFor(() => {
       const createCall = fetchMock.mock.calls.find(
         ([url, init]) => String(url).endsWith("/analyses") && init?.method === "POST",
@@ -580,7 +712,7 @@ describe("support dashboard", () => {
     );
   });
 
-  it("explains rate-limited tasks and blocked drafts in completed results", async () => {
+  it("explains a rate-limited failed run without advancing to review", async () => {
     installFetch(() => jsonResponse([rateLimitedAnalysis]));
     render(
       <SupportDashboard
@@ -592,13 +724,19 @@ describe("support dashboard", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Open analysis" }));
 
-    expect(await screen.findByText(/AI provider rate limit reached/)).toBeTruthy();
-    expect(screen.getByText("Not run because a required task failed.")).toBeTruthy();
     expect(
-      screen.getByText(
-        "No reply drafts were produced. Review the report and task statuses above.",
+      await screen.findByText(
+        "The AI provider's request limit was reached while reviewing your files.",
       ),
     ).toBeTruthy();
+    expect(screen.getByText("Step 2 of 3")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Your uploaded files and analysis request are saved. An incomplete report was saved. No reply drafts were produced.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Review reply drafts" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
   it("explains research-tool timeouts before a user retries an analysis", async () => {
@@ -615,12 +753,12 @@ describe("support dashboard", () => {
 
     expect(
       await screen.findByText(
-        "An analysis tool timed out. Check data-service responsiveness before retrying.",
+        "Reading your files took too long while reviewing your files.",
       ),
     ).toBeTruthy();
   });
 
-  it("shows a safe error code when no specific task message is defined", async () => {
+  it("explains provider failures without showing internal error codes", async () => {
     installFetch(() => jsonResponse([providerUnavailableAnalysis]));
     render(
       <SupportDashboard
@@ -632,7 +770,12 @@ describe("support dashboard", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Open analysis" }));
 
-    expect(await screen.findByText("Failed (PROVIDER_UNAVAILABLE).")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "The AI provider could not complete a request while reviewing your files.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/PROVIDER_UNAVAILABLE/)).toBeNull();
   });
 
   it("retries a failed analysis step through the workspace API", async () => {
@@ -654,12 +797,15 @@ describe("support dashboard", () => {
     );
 
     fireEvent.click(await screen.findByRole("button", { name: "Open analysis" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Retry failed step" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
 
     expect(
       await screen.findByText("Retry queued. Completed steps will be reused."),
     ).toBeTruthy();
     expect(screen.getByText("Step 2 of 3")).toBeTruthy();
+    const progress = screen.getByRole("list", { name: "Analysis progress" });
+    expect(progress.querySelectorAll('li[data-status="waiting"]')).toHaveLength(3);
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     expect(
       fetchMock.mock.calls.some(
         ([url, init]) =>
@@ -683,7 +829,7 @@ describe("support dashboard", () => {
 
     expect(
       await screen.findByText(
-        /task plan exceeded its safety limit before research started/i,
+        /could not be prepared safely, so file review did not start/i,
       ),
     ).toBeTruthy();
     expect(
@@ -691,11 +837,7 @@ describe("support dashboard", () => {
         "No approved FAQ evidence was available. Review the report carefully.",
       ),
     ).toBeNull();
-    expect(
-      screen.getByText(
-        "No reply drafts were produced. Review the report and task statuses above.",
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText(/No reply drafts were produced\./)).toBeTruthy();
   });
 
   it("lets Reviewers review evidence and decide without editing or starting analyses", async () => {

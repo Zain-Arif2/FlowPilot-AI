@@ -51,53 +51,141 @@ function statusLabel(status: SupportAnalysisDto["status"]): string {
   }
 }
 
-function taskName(agentId: SupportAnalysisDto["tasks"][number]["agentId"]): string {
-  switch (agentId) {
-    case "research":
-      return "Reviewing files";
-    case "response":
-      return "Preparing reply drafts";
-    case "reporting":
-      return "Preparing the report";
-  }
+type ProgressStatus = "waiting" | "running" | "done" | "failed";
+
+interface ProgressStep {
+  readonly id: string;
+  readonly label: string;
+  readonly status: ProgressStatus;
+  readonly elapsedMs: number;
 }
 
-function taskStatusText(task: SupportAnalysisDto["tasks"][number]): string {
-  if (task.status === "succeeded") return "Complete";
-  if (task.errorCode === "PROVIDER_RATE_LIMITED") {
-    return "AI provider rate limit reached. Wait before starting another analysis.";
-  }
-  if (task.errorCode === "TOOL_TIMEOUT") {
-    return "An analysis tool timed out. Check data-service responsiveness before retrying.";
-  }
-  if (task.errorCode === "TOOL_UNAVAILABLE") {
-    return "A database or file-storage service was temporarily unavailable.";
-  }
-  if (task.errorCode === "DEPENDENCY_FAILED") {
-    return "Not run because a required task failed.";
-  }
-  if (task.status === "failed") {
-    return task.errorCode
-      ? `Failed (${task.errorCode}).`
-      : "Failed; no error code was recorded.";
-  }
-  if (task.status === "blocked") return "Blocked by a prerequisite.";
-  if (task.status === "skipped") return "Skipped.";
-  if (task.status === "running") return "In progress";
-  return "Waiting to start";
+const PROGRESS_TASKS = [
+  { agentId: "research", label: "Reviewing your files" },
+  { agentId: "response", label: "Preparing reply drafts" },
+  { agentId: "reporting", label: "Preparing your summary" },
+] as const;
+
+function canReview(analysis: SupportAnalysisDto): boolean {
+  return analysis.status === "succeeded" && analysis.drafts.length > 0;
 }
 
-function analysisErrorText(errorCode: string | null): string | null {
-  switch (errorCode) {
-    case "PLAN_TOO_DEEP":
-      return "The task plan exceeded its safety limit before research started. No drafts were generated.";
-    case "INVALID_MODEL_OUTPUT":
-      return "The analysis model returned an invalid response. No drafts were generated.";
+function taskProgressStatus(
+  status: SupportAnalysisDto["tasks"][number]["status"],
+): ProgressStatus {
+  if (status === "succeeded") return "done";
+  if (status === "running") return "running";
+  if (status === "failed") return "failed";
+  return "waiting";
+}
+
+function elapsedBetween(start: string, end: string): number {
+  return Math.max(0, Date.parse(end) - Date.parse(start));
+}
+
+function progressSteps(
+  analysis: SupportAnalysisDto,
+  now: number,
+): readonly ProgressStep[] {
+  const taskTimes = analysis.tasks
+    .map((task) => task.createdAt)
+    .filter((value): value is string => value !== undefined)
+    .map(Date.parse);
+  const planningCompletedAt =
+    taskTimes.length > 0
+      ? new Date(Math.min(...taskTimes)).toISOString()
+      : analysis.updatedAt;
+  const hasPlan = analysis.tasks.length > 0 || analysis.status === "succeeded";
+  const isTerminal = analysis.status === "failed" || analysis.status === "partial";
+  const planStatus: ProgressStatus = hasPlan
+    ? "done"
+    : isTerminal
+      ? "failed"
+      : analysis.status === "running"
+        ? "running"
+        : "waiting";
+  const planEnd = hasPlan || isTerminal ? Date.parse(planningCompletedAt) : now;
+  const preparation: ProgressStep = {
+    id: "preparation",
+    label: "Preparing your analysis",
+    status: planStatus,
+    elapsedMs: Math.max(0, planEnd - Date.parse(analysis.createdAt)),
+  };
+  const reviewSteps = PROGRESS_TASKS.map(({ agentId, label }) => {
+    const task = analysis.tasks.find((candidate) => candidate.agentId === agentId);
+    const status: ProgressStatus = task
+      ? taskProgressStatus(task.status)
+      : analysis.status === "succeeded"
+        ? "done"
+        : "waiting";
+    const elapsedMs = !task
+      ? 0
+      : task.status === "running"
+        ? Math.max(
+            0,
+            now - Date.parse(task.updatedAt ?? task.createdAt ?? analysis.createdAt),
+          )
+        : task.status === "succeeded" ||
+            task.status === "failed" ||
+            task.status === "blocked" ||
+            task.status === "skipped"
+          ? elapsedBetween(
+              task.createdAt ?? analysis.createdAt,
+              task.updatedAt ?? analysis.updatedAt,
+            )
+          : Math.max(0, now - Date.parse(task.createdAt ?? analysis.createdAt));
+    return {
+      id: agentId,
+      label,
+      status,
+      elapsedMs,
+    };
+  });
+  return [preparation, ...reviewSteps];
+}
+
+function formatElapsed(elapsedMs: number): string {
+  const totalSeconds = Math.floor(elapsedMs / 1_000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return minutes > 0 ? `${minutes}m ${seconds}s elapsed` : `${seconds}s elapsed`;
+}
+
+function failureMessage(analysis: SupportAnalysisDto): string {
+  const failedTask = analysis.tasks.find((task) => task.status === "failed");
+  const code = failedTask?.errorCode ?? analysis.errorCode;
+  const step = failedTask
+    ? (PROGRESS_TASKS.find(
+        (candidate) => candidate.agentId === failedTask.agentId,
+      )?.label.toLowerCase() ?? "processing your analysis")
+    : "preparing your analysis";
+  switch (code) {
+    case "PROVIDER_UNAVAILABLE":
+      return `The AI provider could not complete a request while ${step}.`;
     case "PROVIDER_RATE_LIMITED":
-      return "The AI provider rate limit was reached before analysis could finish.";
+      return `The AI provider's request limit was reached while ${step}.`;
+    case "INVALID_MODEL_OUTPUT":
+      return `The AI provider returned a response we could not use while ${step}.`;
+    case "PLAN_TOO_DEEP":
+      return "The analysis could not be prepared safely, so file review did not start.";
+    case "TOOL_TIMEOUT":
+      return `Reading your files took too long while ${step}.`;
+    case "TOOL_UNAVAILABLE":
+      return `A service needed to read your files was unavailable while ${step}.`;
     default:
-      return null;
+      return `We could not finish ${step}.`;
   }
+}
+
+function savedStateMessage(analysis: SupportAnalysisDto): string {
+  const saved = [
+    "Your uploaded files and analysis request are saved.",
+    analysis.report ? "An incomplete report was saved." : null,
+    analysis.drafts.length > 0
+      ? `${analysis.drafts.length} reply draft${analysis.drafts.length === 1 ? "" : "s"} ${analysis.drafts.length === 1 ? "was" : "were"} saved.`
+      : "No reply drafts were produced.",
+  ].filter((part): part is string => part !== null);
+  return saved.join(" ");
 }
 
 export function SupportDashboard({
@@ -114,6 +202,7 @@ export function SupportDashboard({
   const [complaintIds, setComplaintIds] = useState<string[]>([]);
   const [faqId, setFaqId] = useState("");
   const [loading, setLoading] = useState(true);
+  const [clockNow, setClockNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const [startingAnalysis, setStartingAnalysis] = useState(false);
   const [checkingStartStatus, setCheckingStartStatus] = useState(false);
@@ -141,6 +230,8 @@ export function SupportDashboard({
   const currentDraft = activeAnalysis?.drafts[draftIndex] ?? null;
   const canPrepare = workspace.role !== "reviewer";
   const canDecide = workspace.role === "admin" || workspace.role === "reviewer";
+  const visibleStep =
+    step === 3 && (!activeAnalysis || !canReview(activeAnalysis)) ? 2 : step;
 
   const reloadAnalyses = useCallback(async () => {
     const list = await apiRequest(
@@ -212,6 +303,12 @@ export function SupportDashboard({
       clearTimeout(timer);
     };
   }, [hasRunningAnalysis, workspacePath]);
+
+  useEffect(() => {
+    if (!activeAnalysis || !isActive(activeAnalysis) || screen !== "wizard") return;
+    const timer = window.setInterval(() => setClockNow(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, [activeAnalysis?.id, activeAnalysis?.status, screen]);
 
   useEffect(() => {
     setDraftContent(currentDraft?.content ?? "");
@@ -374,7 +471,7 @@ export function SupportDashboard({
       });
       if (matchingAnalysis) {
         setActiveAnalysis(matchingAnalysis);
-        setStep(isActive(matchingAnalysis) ? 2 : 3);
+        setStep(canReview(matchingAnalysis) ? 3 : 2);
         setAnalysisStartFailed(false);
         setAnalysisStartTimedOut(false);
       } else {
@@ -394,7 +491,7 @@ export function SupportDashboard({
     setActiveAnalysis(analysis);
     setDraftIndex(0);
     setScreen("wizard");
-    setStep(isActive(analysis) ? 2 : 3);
+    setStep(canReview(analysis) ? 3 : 2);
     setError("");
   }
 
@@ -621,12 +718,12 @@ export function SupportDashboard({
       <div className="flex items-center justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-[#6d4aff]">
-            Step {step} of 3
+            Step {visibleStep} of 3
           </p>
           <h2 className="mt-1 text-xl font-semibold">
-            {step === 1 ? "Add files and describe the goal" : null}
-            {step === 2 ? "Review the plan and progress" : null}
-            {step === 3 ? "Review and approve replies" : null}
+            {visibleStep === 1 ? "Add files and describe the goal" : null}
+            {visibleStep === 2 ? "Review progress" : null}
+            {visibleStep === 3 ? "Review and approve replies" : null}
           </h2>
         </div>
         <Button
@@ -648,7 +745,7 @@ export function SupportDashboard({
         </p>
       ) : null}
 
-      {step === 1 ? (
+      {visibleStep === 1 ? (
         <Card>
           <CardContent className="space-y-5 p-5 sm:p-6">
             <fieldset disabled={busy} className="min-w-0 space-y-5">
@@ -756,7 +853,7 @@ export function SupportDashboard({
         </Card>
       ) : null}
 
-      {step === 2 && activeAnalysis ? (
+      {visibleStep === 2 && activeAnalysis ? (
         <Card>
           <CardHeader>
             <CardTitle>{statusLabel(activeAnalysis.status)}</CardTitle>
@@ -771,38 +868,62 @@ export function SupportDashboard({
           </CardHeader>
           <CardContent className="space-y-4">
             <ol aria-label="Analysis progress" className="space-y-3">
-              {activeAnalysis.tasks.map((task) => (
+              {progressSteps(activeAnalysis, clockNow).map((progress) => (
                 <li
-                  key={task.id}
-                  className="flex items-center justify-between rounded-lg bg-[#f7f6fb] p-3 text-sm"
+                  key={progress.id}
+                  className="flex items-center justify-between gap-3 rounded-lg bg-[#f7f6fb] p-3 text-sm"
+                  data-status={progress.status}
                 >
-                  <span>{taskName(task.agentId)}</span>
-                  <span className="text-[#686876]">{taskStatusText(task)}</span>
+                  <span>{progress.label}</span>
+                  <span className="shrink-0 text-[#686876]">
+                    {progress.status} · {formatElapsed(progress.elapsedMs)}
+                  </span>
                 </li>
               ))}
-              {activeAnalysis.tasks.length === 0 ? (
-                <li role="status" className="text-sm text-[#686876]">
-                  Waiting for the analysis to start…
-                </li>
-              ) : null}
             </ol>
-            <p aria-live="polite" className="text-sm text-[#686876]">
-              This may take a little while. You can leave this page and return from
-              History.
-            </p>
-            <Button
-              size="lg"
-              disabled={isActive(activeAnalysis)}
-              onClick={() => setStep(3)}
-            >
-              Review results
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Button>
+            {isActive(activeAnalysis) ? (
+              <p aria-live="polite" className="text-sm text-[#686876]">
+                This may take a little while. You can leave this page and return from
+                History.
+              </p>
+            ) : null}
+            {["partial", "failed"].includes(activeAnalysis.status) ? (
+              <Card role="alert" className="space-y-3 border-amber-200 bg-amber-50 p-4">
+                <p className="text-sm font-medium text-amber-950">
+                  {failureMessage(activeAnalysis)}
+                </p>
+                <p className="text-sm text-amber-900">
+                  {savedStateMessage(activeAnalysis)}
+                </p>
+                {canPrepare ? (
+                  <Button disabled={busy} onClick={() => void retryFailedStep()}>
+                    {busy ? "Retrying..." : "Retry"}
+                  </Button>
+                ) : (
+                  <p className="text-sm text-amber-900">
+                    Ask an Admin or Member to retry this analysis.
+                  </p>
+                )}
+              </Card>
+            ) : null}
+            {activeAnalysis.status === "succeeded" &&
+            activeAnalysis.drafts.length === 0 ? (
+              <p role="status" className="text-sm text-[#686876]">
+                The analysis finished, but no reply drafts were produced. Your files and
+                results are saved.
+              </p>
+            ) : null}
+            {canReview(activeAnalysis) ? (
+              <Button size="lg" onClick={() => setStep(3)}>
+                Review reply drafts
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            ) : null}
           </CardContent>
         </Card>
       ) : null}
 
-      {step === 3 && activeAnalysis ? (
+      {visibleStep === 3 && activeAnalysis && canReview(activeAnalysis) ? (
         <div className="space-y-4">
           {activeAnalysis.report ? (
             <Card>
@@ -813,35 +934,6 @@ export function SupportDashboard({
                 </p>
               </CardHeader>
               <CardContent className="space-y-3">
-                {analysisErrorText(activeAnalysis.errorCode) ? (
-                  <p role="alert" className="text-sm text-amber-800">
-                    {analysisErrorText(activeAnalysis.errorCode)}
-                  </p>
-                ) : null}
-                {activeAnalysis.tasks.length > 0 ? (
-                  <ul aria-label="Analysis task statuses" className="space-y-2">
-                    {activeAnalysis.tasks.map((task) => (
-                      <li
-                        key={task.id}
-                        className="flex flex-col gap-1 rounded-lg bg-[#f7f6fb] p-3 text-sm sm:flex-row sm:justify-between"
-                      >
-                        <span className="font-medium">{taskName(task.agentId)}</span>
-                        <span className="text-[#686876]">{taskStatusText(task)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                {canPrepare &&
-                ["partial", "failed"].includes(activeAnalysis.status) &&
-                activeAnalysis.tasks.some((task) => task.status === "failed") ? (
-                  <Button
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => void retryFailedStep()}
-                  >
-                    Retry failed step
-                  </Button>
-                ) : null}
                 {activeAnalysis.report.findings.map((finding, index) => (
                   <div
                     key={`${finding.sourceId}-${index}`}
@@ -870,10 +962,7 @@ export function SupportDashboard({
             </Card>
           ) : (
             <Card role="alert" className="p-5 text-sm text-amber-800">
-              {analysisErrorText(activeAnalysis.errorCode) ??
-                (activeAnalysis.errorCode
-                  ? `The analysis failed (${activeAnalysis.errorCode}).`
-                  : "The report is unavailable. Check the task statuses and try again later.")}
+              The report is unavailable. Your reply drafts are still saved.
             </Card>
           )}
 
@@ -972,7 +1061,7 @@ export function SupportDashboard({
             </Card>
           ) : (
             <Card className="p-5 text-sm text-[#686876]">
-              No reply drafts were produced. Review the report and task statuses above.
+              No reply drafts were produced.
             </Card>
           )}
         </div>

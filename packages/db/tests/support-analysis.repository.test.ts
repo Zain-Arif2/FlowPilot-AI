@@ -90,7 +90,7 @@ function createRepository(
   };
 }
 
-function createRetryRepository() {
+function createRetryRepository(planningFailed = false) {
   const researchId = "00000000-0000-4000-8000-000000000051";
   const responseId = "00000000-0000-4000-8000-000000000052";
   const reportingId = "00000000-0000-4000-8000-000000000053";
@@ -99,29 +99,32 @@ function createRetryRepository() {
     id: retryAnalysisId,
     workspaceId,
     agentExecutionId: "00000000-0000-4000-8000-000000000062",
-    status: "partial",
+    status: planningFailed ? "failed" : "partial",
     sources: [],
     agentExecution: {
-      tasks: [
-        {
-          id: researchId,
-          status: "succeeded",
-          dependencies: [],
-        },
-        {
-          id: responseId,
-          status: "failed",
-          dependencies: [{ dependsOnTaskId: researchId }],
-        },
-        {
-          id: reportingId,
-          status: "succeeded",
-          dependencies: [
-            { dependsOnTaskId: researchId },
-            { dependsOnTaskId: responseId },
+      status: planningFailed ? "failed" : "partial",
+      tasks: planningFailed
+        ? []
+        : [
+            {
+              id: researchId,
+              status: "succeeded",
+              dependencies: [],
+            },
+            {
+              id: responseId,
+              status: "failed",
+              dependencies: [{ dependsOnTaskId: researchId }],
+            },
+            {
+              id: reportingId,
+              status: "succeeded",
+              dependencies: [
+                { dependsOnTaskId: researchId },
+                { dependsOnTaskId: responseId },
+              ],
+            },
           ],
-        },
-      ],
     },
   };
   const transaction = {
@@ -267,6 +270,20 @@ describe("support analysis source isolation", () => {
     expect(transaction.outboxEvent.create).toHaveBeenCalledOnce();
     expect(transaction.supportReport.deleteMany).toHaveBeenCalledOnce();
     expect(reset?.where.id.in).not.toContain(researchId);
+  });
+
+  it("retries a planning failure even when no tasks were persisted", async () => {
+    const { analysis, repository, transaction } = createRetryRepository(true);
+
+    await withVerifiedWorkspaceMember({ userId, workspaceId }, () =>
+      repository.retryFailed({ userId, workspaceId }, analysis.id),
+    );
+
+    expect(transaction.supportAnalysis.updateMany).toHaveBeenCalledOnce();
+    expect(transaction.agentExecution.updateMany).toHaveBeenCalledOnce();
+    expect(transaction.agentTask.updateMany).not.toHaveBeenCalled();
+    expect(transaction.supportReport.deleteMany).toHaveBeenCalledOnce();
+    expect(transaction.outboxEvent.create).toHaveBeenCalledOnce();
   });
 
   it("does not duplicate or overwrite a decided draft while finalizing a retry", async () => {

@@ -171,10 +171,15 @@ export function createSupportAnalysisRepository(client: PrismaClient) {
           where: { id: analysisId, workspaceId: context.workspaceId },
           include: SUPPORT_ANALYSIS_INCLUDE,
         });
+        const planningFailedWithoutTasks =
+          analysis?.status === "failed" &&
+          analysis.agentExecution.status === "failed" &&
+          analysis.agentExecution.tasks.length === 0;
         if (
           !analysis ||
           !["partial", "failed"].includes(analysis.status) ||
-          !analysis.agentExecution.tasks.some((task) => task.status === "failed")
+          (!planningFailedWithoutTasks &&
+            !analysis.agentExecution.tasks.some((task) => task.status === "failed"))
         ) {
           return null;
         }
@@ -223,20 +228,22 @@ export function createSupportAnalysisRepository(client: PrismaClient) {
           throw new Error("The failed analysis execution could not be queued.");
         }
 
-        await transaction.agentTask.updateMany({
-          where: {
-            id: { in: resetIds },
-            executionId: analysis.agentExecutionId,
-            workspaceId: context.workspaceId,
-            status: { in: ["failed", "blocked", "skipped", "succeeded"] },
-          },
-          data: {
-            status: "pending",
-            errorCode: null,
-            output: Prisma.DbNull,
-            retryCount: 0,
-          },
-        });
+        if (resetIds.length > 0) {
+          await transaction.agentTask.updateMany({
+            where: {
+              id: { in: resetIds },
+              executionId: analysis.agentExecutionId,
+              workspaceId: context.workspaceId,
+              status: { in: ["failed", "blocked", "skipped", "succeeded"] },
+            },
+            data: {
+              status: "pending",
+              errorCode: null,
+              output: Prisma.DbNull,
+              retryCount: 0,
+            },
+          });
+        }
         await transaction.supportReport.deleteMany({
           where: { analysisId, workspaceId: context.workspaceId },
         });

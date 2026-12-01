@@ -87,6 +87,8 @@ function toSupportAnalysis(analysis: AnalysisRecord): SupportAnalysisDto {
       agentId: task.agentId,
       status: task.status,
       errorCode: task.errorCode,
+      createdAt: task.createdAt.toISOString(),
+      updatedAt: task.updatedAt.toISOString(),
     })),
     report,
     drafts: analysis.drafts.map((draft) =>

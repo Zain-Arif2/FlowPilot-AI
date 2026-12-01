@@ -46,6 +46,8 @@ export const SupportAnalysisTaskSchema = z
     agentId: AgentIdSchema,
     status: AgentTaskStatusSchema,
     errorCode: z.string().max(80).nullable(),
+    createdAt: z.string().datetime().optional(),
+    updatedAt: z.string().datetime().optional(),
   })
   .strict();
 

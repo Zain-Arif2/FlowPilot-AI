@@ -366,4 +366,41 @@ describe("Neon support analysis writes and workspace isolation", () => {
     expect(statuses.get(responseId)).toBe("pending");
     expect(statuses.get(reportingId)).toBe("pending");
   });
+
+  it("retries a planning failure when no tasks were persisted", async () => {
+    const queued = await repository.createQueued(
+      { userId: firstUserId, workspaceId: firstWorkspaceId },
+      {
+        goal: "Retry planning for the synthetic complaint.",
+        complaintDocumentIds: [complaintDocumentId],
+        faqDocumentId,
+      },
+    );
+    const outboxBefore = await countOutboxForWorkspace(firstWorkspaceId);
+    await migrationClient.agentExecution.update({
+      where: {
+        workspaceId_id: {
+          workspaceId: firstWorkspaceId,
+          id: queued.agentExecutionId,
+        },
+      },
+      data: { status: "failed", errorCode: "PROVIDER_UNAVAILABLE" },
+    });
+    await migrationClient.supportAnalysis.update({
+      where: {
+        workspaceId_id: { workspaceId: firstWorkspaceId, id: queued.id },
+      },
+      data: { status: "failed", errorCode: "PROVIDER_UNAVAILABLE" },
+    });
+
+    const retried = await repository.retryFailed(
+      { userId: firstUserId, workspaceId: firstWorkspaceId },
+      queued.id,
+    );
+
+    expect(retried?.status).toBe("queued");
+    expect(retried?.agentExecution.status).toBe("queued");
+    expect(retried?.agentExecution.tasks).toHaveLength(0);
+    expect(await countOutboxForWorkspace(firstWorkspaceId)).toBe(outboxBefore + 1);
+  });
 });

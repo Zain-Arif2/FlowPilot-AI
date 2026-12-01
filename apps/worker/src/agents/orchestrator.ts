@@ -400,6 +400,7 @@ export function createAgentOrchestrator(dependencies: AgentOrchestratorDependenc
       }
 
       if (execution.tasks.length === 0) {
+        const planningStartedAt = performance.now();
         try {
           const beforeRequest = async (): Promise<void> => {
             await dependencies.quota.reserve(execution.id);
@@ -428,7 +429,18 @@ export function createAgentOrchestrator(dependencies: AgentOrchestratorDependenc
         } catch (error) {
           const code = errorCode(error);
           workerLogger.warn(
-            { executionId: execution.id, errorCode: code },
+            {
+              executionId: execution.id,
+              errorCode: code,
+              planningDurationMs: Math.round(performance.now() - planningStartedAt),
+              ...(error instanceof OpenRouterError
+                ? {
+                    providerHttpStatus: error.httpStatus ?? null,
+                    providerFailureReason: error.providerReason ?? null,
+                    providerMessage: error.message,
+                  }
+                : {}),
+            },
             "Agent plan generation failed",
           );
           await dependencies.repository.finishExecution(

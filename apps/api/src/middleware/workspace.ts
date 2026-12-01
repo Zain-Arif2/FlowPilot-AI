@@ -1,8 +1,7 @@
 import type { RequestHandler } from "express";
 import {
-  TenantAccessError,
+  findWorkspaceMemberRole,
   withVerifiedWorkspaceMember,
-  withTenantTransaction,
 } from "@flowpilot/db/tenant-transaction";
 import type { PrismaClient } from "@flowpilot/db";
 import { recordRequestTiming } from "@flowpilot/db";
@@ -77,23 +76,5 @@ export function requireWorkspaceRole(
 }
 
 export function createPrismaWorkspaceVerifier(client: PrismaClient): WorkspaceVerifier {
-  return async (context) => {
-    try {
-      const workspace = await withTenantTransaction(client, context, (transaction) =>
-        transaction.workspaceMember.findUnique({
-          where: {
-            workspaceId_userId: {
-              workspaceId: context.workspaceId,
-              userId: context.userId,
-            },
-          },
-          select: { role: true },
-        }),
-      );
-      return workspace?.role ?? null;
-    } catch (error) {
-      if (error instanceof TenantAccessError) return null;
-      throw error;
-    }
-  };
+  return (context) => findWorkspaceMemberRole(client, context);
 }

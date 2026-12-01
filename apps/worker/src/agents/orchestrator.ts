@@ -104,24 +104,29 @@ function failureReason(error: unknown): string {
   if (error instanceof AgentToolError && error.code === "TOOL_UNAVAILABLE") {
     return "The approved files could not be read.";
   }
+  if (error instanceof AgentOutputError && error.code === "TOO_MANY_COMPLAINT_ITEMS") {
+    return "This analysis contains more than 36 complaints. Split them into smaller analyses.";
+  }
   if (error instanceof Error && error.message === "INVALID_CHECKPOINT") {
     return "A saved batch checkpoint was invalid and could not be resumed.";
   }
   return "The task could not be completed.";
 }
 
-function priorAttemptDiagnostics(value: Prisma.JsonValue | null): OpenRouterRequestAttempt[] {
+function priorAttemptDiagnostics(
+  value: Prisma.JsonValue | null,
+): OpenRouterRequestAttempt[] {
   if (value === null) return [];
   const parsed = AttemptDiagnosticsSchema.safeParse(value);
   if (!parsed.success) throw new AgentOutputError("INVALID_FAILURE_DIAGNOSTICS");
   return parsed.data.attempts.map(({ requestContext, ...attempt }) =>
-    requestContext === undefined
-      ? attempt
-      : { ...attempt, requestContext },
+    requestContext === undefined ? attempt : { ...attempt, requestContext },
   );
 }
 
-function diagnosticsJson(attempts: readonly OpenRouterRequestAttempt[]): Prisma.InputJsonObject {
+function diagnosticsJson(
+  attempts: readonly OpenRouterRequestAttempt[],
+): Prisma.InputJsonObject {
   return toInputJsonObject({ attempts: attempts.slice(-25) });
 }
 
@@ -338,13 +343,7 @@ async function runAgent(
         onRequestAttempt,
       });
     case "response":
-      return runResponseAgent(input, agent, dependencies.model, beforeRequest, {
-        executionId: execution.id,
-        taskId: task.id,
-        checkpoint,
-        onCheckpoint,
-        onRequestAttempt,
-      });
+      return runResponseAgent(input);
     case "reporting":
       return runReportingAgent(
         input,
@@ -401,6 +400,19 @@ async function executeTask(
   ) {
     return;
   }
+  const taskStartedAt = performance.now();
+  const logTaskFinished = (status: "succeeded" | "failed"): void => {
+    workerLogger.info(
+      {
+        executionId: execution.id,
+        taskId: task.id,
+        agentId: task.agentId,
+        status,
+        taskDurationMs: Math.round(performance.now() - taskStartedAt),
+      },
+      "Agent task finished",
+    );
+  };
   const attemptDiagnostics = priorAttemptDiagnostics(task.failureDetails);
   const markFailed = (error: unknown) =>
     dependencies.repository.markTaskFailed(
@@ -416,6 +428,7 @@ async function executeTask(
     agent = requireEnabledAgent(dependencies.agents, task.agentId);
   } catch (error) {
     await markFailed(error);
+    logTaskFinished("failed");
     return;
   }
   let input: unknown;
@@ -423,11 +436,13 @@ async function executeTask(
     input = buildTaskInput(task, execution, tasks);
   } catch (error) {
     await markFailed(error);
+    logTaskFinished("failed");
     return;
   }
   const parsedInput = agent.inputSchema.safeParse(input);
   if (!parsedInput.success) {
     await markFailed(new AgentOutputError("INVALID_AGENT_INPUT"));
+    logTaskFinished("failed");
     return;
   }
   await dependencies.repository.updateTaskInput(
@@ -496,6 +511,7 @@ async function executeTask(
         task.id,
         toInputJsonObject(validatedOutput),
       );
+      logTaskFinished("succeeded");
       return;
     } catch (error) {
       const retryable =
@@ -507,13 +523,15 @@ async function executeTask(
       if (
         retryable &&
         attempt < AGENT_LIMITS.maxRetriesPerTask &&
-        (await dependencies.repository.markTaskRetry(
-          context,
-          execution.id,
-          task.id,
-          failureReason(error),
-          diagnosticsJson(attemptDiagnostics),
-        )).count === 1
+        (
+          await dependencies.repository.markTaskRetry(
+            context,
+            execution.id,
+            task.id,
+            failureReason(error),
+            diagnosticsJson(attemptDiagnostics),
+          )
+        ).count === 1
       ) {
         await new Promise((resolve) => setTimeout(resolve, 1_000 * 2 ** attempt));
         const reclaimed = await dependencies.repository.markTaskRunning(
@@ -537,6 +555,7 @@ async function executeTask(
         "Agent task failed",
       );
       await markFailed(error);
+      logTaskFinished("failed");
       return;
     }
   }
@@ -545,6 +564,7 @@ async function executeTask(
 export function createAgentOrchestrator(dependencies: AgentOrchestratorDependencies) {
   return {
     async process(job: AgentExecutionJob): Promise<void> {
+      const executionStartedAt = performance.now();
       const context: TenantContext = {
         userId: job.userId,
         workspaceId: job.workspaceId,
@@ -564,6 +584,8 @@ export function createAgentOrchestrator(dependencies: AgentOrchestratorDependenc
         const planningStartedAt = performance.now();
         try {
           const plan = createSupportAnalysisPlan(dependencies.agents);
+          const planningDurationMs = Math.round(performance.now() - planningStartedAt);
+          const persistenceStartedAt = performance.now();
           const saved = await dependencies.repository.savePlanAndTasks(
             context,
             execution.id,
@@ -571,6 +593,16 @@ export function createAgentOrchestrator(dependencies: AgentOrchestratorDependenc
           );
           if (!saved) throw new Error("AGENT_EXECUTION_NOT_FOUND");
           execution = saved;
+          workerLogger.info(
+            {
+              executionId: execution.id,
+              planningDurationMs,
+              planPersistenceDurationMs: Math.round(
+                performance.now() - persistenceStartedAt,
+              ),
+            },
+            "Fixed agent plan prepared",
+          );
         } catch (error) {
           const code = errorCode(error);
           workerLogger.warn(
@@ -689,6 +721,15 @@ export function createAgentOrchestrator(dependencies: AgentOrchestratorDependenc
         execution.id,
         status,
         hasFailures ? "TASKS_INCOMPLETE" : null,
+      );
+      workerLogger.info(
+        {
+          executionId: execution.id,
+          status,
+          aiCallCount: execution.aiCallCount,
+          executionDurationMs: Math.round(performance.now() - executionStartedAt),
+        },
+        "Agent execution finished",
       );
     },
   };

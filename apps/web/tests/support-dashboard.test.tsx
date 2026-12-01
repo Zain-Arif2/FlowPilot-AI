@@ -70,6 +70,7 @@ const completedAnalysis: SupportAnalysisDto = {
   plan: null,
   status: "succeeded",
   errorCode: null,
+  complaintItemCount: 1,
   tasks: [],
   report: {
     summary: "The customer reports a duplicate charge.",
@@ -210,7 +211,7 @@ const runningAnalysis: SupportAnalysisDto = {
     },
   ],
   report: null,
-  drafts: [],
+  drafts: [draft],
 };
 
 const toolTimeoutAnalysis: SupportAnalysisDto = {
@@ -299,6 +300,55 @@ describe("support dashboard", () => {
           uploadUrl: "/mock-upload",
           expiresAt: "2026-01-01T00:05:00.000Z",
           maxUploadBytes: 4_000_000,
+        });
+
+        it("shows a deterministic complaint count from a header-formatted TXT file", async () => {
+          const uploadedComplaint = {
+            ...documents[0]!,
+            filename: "new-complaints.txt",
+          };
+          installFetch((url, init) => {
+            if (url.endsWith("/analyses")) return jsonResponse([]);
+            if (url.endsWith("/documents") && init?.method === "POST") {
+              return jsonResponse({
+                document: { ...uploadedComplaint, status: "uploading" },
+                uploadUrl: "/mock-upload",
+                expiresAt: "2026-01-01T00:05:00.000Z",
+                maxUploadBytes: 4_000_000,
+              });
+            }
+            if (url === "/mock-upload" && init?.method === "PUT") {
+              return new Response(null, { status: 204 });
+            }
+            if (url.endsWith(`/documents/${complaintId}/complete`)) {
+              return jsonResponse(uploadedComplaint);
+            }
+            throw new Error(`Unexpected dashboard request: ${url}`);
+          });
+          render(
+            <SupportDashboard
+              workspace={workspace}
+              documents={[documents[1]!]}
+              onReload={async () => {}}
+            />,
+          );
+
+          fireEvent.click(await screen.findByRole("button", { name: "New Analysis" }));
+          fireEvent.change(screen.getByLabelText("Choose complaint files to upload"), {
+            target: {
+              files: [
+                new File(
+                  [
+                    "Complaint 1 - Alice\nLate delivery\n\nComplaint 2 - Bob\nBroken item\n\nComplaint 3 - Cara\nRefund question\n\nComplaint 4 - Dan\nChange request",
+                  ],
+                  "new-complaints.txt",
+                  { type: "text/plain" },
+                ),
+              ],
+            },
+          });
+
+          expect(await screen.findByText("4 complaints detected.")).toBeTruthy();
         });
       }
       if (url === "/mock-upload" && init?.method === "PUT") {
@@ -424,6 +474,8 @@ describe("support dashboard", () => {
     expect(
       screen.getByText(/You can leave this page and return from History/),
     ).toBeTruthy();
+    expect(screen.getByText("1 of 1 reply drafts ready.")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Reply drafts ready" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Review reply drafts" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
@@ -626,7 +678,11 @@ describe("support dashboard", () => {
 
     expect(goalInput).toHaveProperty("value", completedAnalysis.goal);
     expect(goalInput).toHaveProperty("disabled", true);
-    expect(screen.getByRole("status").textContent).toContain("Starting analysis.");
+    expect(
+      screen.getByText(
+        "Starting analysis. Your goal and selected files are saved here.",
+      ),
+    ).toBeTruthy();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000);

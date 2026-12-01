@@ -6,6 +6,7 @@ import {
   SupportAnalysisCreateRequestSchema,
   SupportAnalysisListSchema,
   SupportAnalysisSchema,
+  parseComplaintItems,
   type DocumentDto,
   type ReplyDraftDto,
   type SupportAnalysisDto,
@@ -259,6 +260,9 @@ export function SupportDashboard({
   const [step, setStep] = useState<Step>(1);
   const [goal, setGoal] = useState("");
   const [complaintIds, setComplaintIds] = useState<string[]>([]);
+  const [complaintItemCounts, setComplaintItemCounts] = useState<
+    Record<string, number>
+  >({});
   const [faqId, setFaqId] = useState("");
   const [loading, setLoading] = useState(true);
   const [clockNow, setClockNow] = useState(() => Date.now());
@@ -287,6 +291,11 @@ export function SupportDashboard({
     [documents],
   );
   const currentDraft = activeAnalysis?.drafts[draftIndex] ?? null;
+  const selectedComplaintItemCount = complaintIds.every((id) =>
+    Object.prototype.hasOwnProperty.call(complaintItemCounts, id),
+  )
+    ? complaintIds.reduce((total, id) => total + (complaintItemCounts[id] ?? 0), 0)
+    : null;
   const canPrepare = workspace.role !== "reviewer";
   const canDecide = workspace.role === "admin" || workspace.role === "reviewer";
   const visibleStep =
@@ -378,6 +387,7 @@ export function SupportDashboard({
   function startNewAnalysis() {
     setActiveAnalysis(null);
     setComplaintIds([]);
+    setComplaintItemCounts({});
     setFaqId("");
     setGoal("");
     setError("");
@@ -397,8 +407,18 @@ export function SupportDashboard({
     try {
       if (!mediaTypeFor(file)) throw new Error("Choose a PDF, DOCX, or TXT file.");
       const uploaded = await uploadWorkspaceDocument(workspace.id, file);
-      if (role === "faq") setFaqId(uploaded.id);
-      else setComplaintIds((ids) => [...new Set([...ids, uploaded.id])]);
+      if (role === "faq") {
+        setFaqId(uploaded.id);
+      } else {
+        setComplaintIds((ids) => [...new Set([...ids, uploaded.id])]);
+        if (mediaTypeFor(file) === "text/plain") {
+          const count = parseComplaintItems(await file.text()).length;
+          setComplaintItemCounts((counts) => ({
+            ...counts,
+            [uploaded.id]: count,
+          }));
+        }
+      }
       setNotice(
         `${uploaded.filename} uploaded. It will be available after validation.`,
       );
@@ -430,6 +450,9 @@ export function SupportDashboard({
         new File([SAMPLE_FAQ], "sample-faq.txt", { type: "text/plain" }),
       );
       setComplaintIds([complaint.id]);
+      setComplaintItemCounts({
+        [complaint.id]: parseComplaintItems(SAMPLE_COMPLAINT).length,
+      });
       setFaqId(faq.id);
       setGoal("Help resolve this customer complaint using the FAQ.");
       setNotice("Sample files uploaded. Start the analysis once both are ready.");
@@ -835,6 +858,13 @@ export function SupportDashboard({
                   disabled={busy}
                 />
               </div>
+              {complaintIds.length > 0 ? (
+                <p className="text-sm text-[#686876]" role="status">
+                  {selectedComplaintItemCount === null
+                    ? "Complaint count will be available after the files are read."
+                    : `${selectedComplaintItemCount} complaint${selectedComplaintItemCount === 1 ? "" : "s"} detected.`}
+                </p>
+              ) : null}
               <div className="space-y-2">
                 <label htmlFor="support-goal" className="text-sm font-medium">
                   What would you like help with?
@@ -945,6 +975,29 @@ export function SupportDashboard({
                 </li>
               ))}
             </ol>
+            {activeAnalysis.complaintItemCount !== null ? (
+              <p className="text-sm font-medium text-[#42414f]" role="status">
+                {activeAnalysis.drafts.length} of {activeAnalysis.complaintItemCount}{" "}
+                reply drafts ready.
+              </p>
+            ) : null}
+            {activeAnalysis.drafts.length > 0 ? (
+              <section aria-label="Reply drafts ready" className="space-y-2">
+                {activeAnalysis.drafts.map((draft, index) => (
+                  <div
+                    key={draft.id}
+                    className="rounded-lg border border-[#e6e6ee] bg-white p-3"
+                  >
+                    <p className="text-xs font-medium text-[#686876]">
+                      Reply draft {index + 1} · not sent
+                    </p>
+                    <p className="mt-1 whitespace-pre-wrap text-sm text-[#18181f]">
+                      {draft.content}
+                    </p>
+                  </div>
+                ))}
+              </section>
+            ) : null}
             {isActive(activeAnalysis) ? (
               <p aria-live="polite" className="text-sm text-[#686876]">
                 This may take a little while. You can leave this page and return from

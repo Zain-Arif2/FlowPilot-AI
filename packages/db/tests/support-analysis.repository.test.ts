@@ -297,8 +297,7 @@ describe("support analysis source isolation", () => {
         upsert: vi.fn(async () => ({ id: "report-id" })),
       },
       replyDraft: {
-        findFirst: vi.fn(async () => ({ id: "approved-draft", status: "approved" })),
-        create: vi.fn(async () => ({ id: "new-draft" })),
+        createMany: vi.fn(async () => ({ count: 0 })),
         updateMany: vi.fn(async () => ({ count: 0 })),
       },
     };
@@ -327,6 +326,7 @@ describe("support analysis source isolation", () => {
         drafts: [
           {
             complaintSourceId: complaintId,
+            complaintItemId: "complaint-1-1",
             content: "Updated generated text.",
             evidenceSourceIds: [],
             unsupportedClaims: [],
@@ -335,7 +335,18 @@ describe("support analysis source isolation", () => {
       }),
     );
 
-    expect(transaction.replyDraft.create).not.toHaveBeenCalled();
-    expect(transaction.replyDraft.updateMany).not.toHaveBeenCalled();
+    expect(transaction.replyDraft.createMany).toHaveBeenCalledWith(
+      expect.objectContaining({ skipDuplicates: true }),
+    );
+    expect(transaction.replyDraft.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          complaintItemId: "complaint-1-1",
+          status: "draft",
+          revision: 1,
+          decisions: { none: {} },
+        }),
+      }),
+    );
   });
 });

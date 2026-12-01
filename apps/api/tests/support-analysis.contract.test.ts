@@ -52,6 +52,7 @@ function createTestApp(role: WorkspaceMemberRole = "admin") {
     status: "queued" as const,
     errorCode: null,
     aiCallCount: 0,
+    complaintItemCount: null,
     plan: null,
     tasks: [],
     report: null,

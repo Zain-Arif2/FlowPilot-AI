@@ -52,6 +52,14 @@ export function createRequestLogger(): RequestHandler {
             ? {
                 authDurationMs: Math.round(metrics.authDurationMs),
                 tenantAuthDurationMs: Math.round(metrics.tenantAuthDurationMs),
+                tenantTransactionMs: Math.round(metrics.tenantTransactionMs ?? 0),
+                connectionAcquireAndBeginMs: Math.round(
+                  metrics.connectionAcquireAndBeginMs ?? 0,
+                ),
+                tenantContextQueryMs: Math.round(metrics.tenantContextQueryMs ?? 0),
+                workspaceMembershipQueryMs: Math.round(
+                  metrics.workspaceMembershipQueryMs ?? 0,
+                ),
                 dbQueryCount: metrics.dbQueryCount,
                 dbQueryDurationMs: Math.round(metrics.dbQueryDurationMs),
                 dbQueryMaxMs: Math.round(metrics.dbQueryMaxMs),

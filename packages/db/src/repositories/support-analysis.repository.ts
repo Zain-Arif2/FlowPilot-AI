@@ -284,13 +284,15 @@ export function createSupportAnalysisRepository(client: PrismaClient) {
       },
     ) {
       return withTenantTransaction(client, context, async (transaction) => {
-        const analysis = await transaction.supportAnalysis.findFirst({
-          where: {
-            workspaceId: context.workspaceId,
-            agentExecutionId: executionId,
-          },
-          select: { id: true, status: true },
-        });
+        const analysis = await measureDatabaseQuery(() =>
+          transaction.supportAnalysis.findFirst({
+            where: {
+              workspaceId: context.workspaceId,
+              agentExecutionId: executionId,
+            },
+            select: { id: true, status: true },
+          }),
+        );
         if (!analysis || ["succeeded", "partial", "failed"].includes(analysis.status)) {
           return;
         }
@@ -314,67 +316,69 @@ export function createSupportAnalysisRepository(client: PrismaClient) {
           missingKnowledge: input.report.missingKnowledge,
           warnings: input.report.warnings as Prisma.InputJsonValue,
         };
-        await transaction.supportReport.upsert({
-          where: {
-            workspaceId_analysisId: {
-              workspaceId: context.workspaceId,
-              analysisId: analysis.id,
-            },
-          },
-          create: {
-            workspaceId: context.workspaceId,
-            analysisId: analysis.id,
-            ...reportData,
-          },
-          update: reportData,
-        });
-        for (const draft of evidenceByDraft) {
-          const draftData = {
-            content: draft.content,
-            evidence: draft.evidence as Prisma.InputJsonValue,
-            unsupportedClaims: draft.unsupportedClaims as Prisma.InputJsonValue,
-          };
-          const existingDraft = await transaction.replyDraft.findFirst({
+        await measureDatabaseQuery(() =>
+          transaction.supportReport.upsert({
             where: {
+              workspaceId_analysisId: {
+                workspaceId: context.workspaceId,
+                analysisId: analysis.id,
+              },
+            },
+            create: {
               workspaceId: context.workspaceId,
               analysisId: analysis.id,
-              complaintSourceId: draft.complaintSourceId,
+              ...reportData,
             },
-            select: { id: true, status: true },
-          });
-          if (existingDraft) {
-            if (existingDraft.status === "draft") {
-              await transaction.replyDraft.updateMany({
-                where: {
-                  id: existingDraft.id,
-                  workspaceId: context.workspaceId,
-                  status: "draft",
-                  decisions: { none: {} },
-                },
-                data: draftData,
-              });
-            }
-          } else {
-            await transaction.replyDraft.create({
-              data: {
+            update: reportData,
+          }),
+        );
+        if (evidenceByDraft.length > 0) {
+          await measureDatabaseQuery(() =>
+            transaction.replyDraft.createMany({
+              data: evidenceByDraft.map((draft) => ({
                 workspaceId: context.workspaceId,
                 analysisId: analysis.id,
                 complaintSourceId: draft.complaintSourceId,
                 complaintItemId: draft.complaintItemId,
-                ...draftData,
-              },
-            });
-          }
+                content: draft.content,
+                evidence: draft.evidence as Prisma.InputJsonValue,
+                unsupportedClaims: draft.unsupportedClaims as Prisma.InputJsonValue,
+              })),
+              skipDuplicates: true,
+            }),
+          );
         }
-        await transaction.supportAnalysis.update({
-          where: {
-            workspaceId_id: {
-              workspaceId: context.workspaceId,
-              id: analysis.id,
+        for (const draft of evidenceByDraft) {
+          await measureDatabaseQuery(() =>
+            transaction.replyDraft.updateMany({
+              where: {
+                workspaceId: context.workspaceId,
+                analysisId: analysis.id,
+                complaintSourceId: draft.complaintSourceId,
+                complaintItemId: draft.complaintItemId,
+                status: "draft",
+                revision: 1,
+                decisions: { none: {} },
+              },
+              data: {
+                content: draft.content,
+                evidence: draft.evidence as Prisma.InputJsonValue,
+                unsupportedClaims: draft.unsupportedClaims as Prisma.InputJsonValue,
+              },
+            }),
+          );
+        }
+        await measureDatabaseQuery(() =>
+          transaction.supportAnalysis.update({
+            where: {
+              workspaceId_id: {
+                workspaceId: context.workspaceId,
+                id: analysis.id,
+              },
             },
-          },
-          data: { status: input.status, errorCode: input.errorCode },
-        });
+            data: { status: input.status, errorCode: input.errorCode },
+          }),
+        );
       });
     },
 

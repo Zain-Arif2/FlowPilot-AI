@@ -1,8 +1,11 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
 import {
   AgentPlanSchema,
   ReplyDecisionSchema,
   ReplyDraftSchema,
   ReplyEvidenceSchema,
+  ResearchOutputSchema,
   SupportAnalysisSchema,
   SupportReportSchema,
   SupportAnalysisCreateRequestSchema,
@@ -45,6 +48,19 @@ function toReplyDraft(draft: DraftRecord): ReplyDraftDto {
   });
 }
 
+function previewDraftId(analysisId: string, complaintItemId: string): string {
+  const bytes = Buffer.from(
+    createHash("sha256")
+      .update(`${analysisId}:preview:${complaintItemId}`)
+      .digest()
+      .subarray(0, 16),
+  );
+  bytes[6] = (bytes[6]! & 0x0f) | 0x50;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = bytes.toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 function toSupportAnalysis(analysis: AnalysisRecord): SupportAnalysisDto {
   const faqSource = analysis.sources.find((source) => source.role === "faq");
   if (!faqSource) {
@@ -69,32 +85,53 @@ function toSupportAnalysis(analysis: AnalysisRecord): SupportAnalysisDto {
     }
     return source.documentId;
   };
-  return SupportAnalysisSchema.parse({
-    id: analysis.id,
-    workspaceId: analysis.workspaceId,
-    goal: analysis.goal,
-    complaintDocumentIds: analysis.sources
-      .filter((source) => source.role === "complaint")
-      .map((source) => source.documentId),
-    faqDocumentId: faqSource.documentId,
-    plan:
-      analysis.agentExecution.tasks.length === 0
-        ? null
-        : AgentPlanSchema.parse(analysis.agentExecution.plan),
-    status: analysis.status,
-    errorCode: analysis.errorCode,
-    aiCallCount: analysis.agentExecution.aiCallCount,
-    tasks: analysis.agentExecution.tasks.map((task) => ({
-      id: task.id,
-      agentId: task.agentId,
-      status: task.status,
-      errorCode: task.errorCode,
-      failureReason: task.failureReason,
-      createdAt: task.createdAt.toISOString(),
-      updatedAt: task.updatedAt.toISOString(),
-    })),
-    report,
-    drafts: analysis.drafts.map((draft) =>
+  const researchTask = analysis.agentExecution.tasks.find(
+    (task) => task.agentId === "research",
+  );
+  const checkpoint = z
+    .object({ output: ResearchOutputSchema })
+    .passthrough()
+    .safeParse(researchTask?.checkpoint);
+  const taskOutput = ResearchOutputSchema.safeParse(researchTask?.output);
+  const research = checkpoint.success
+    ? checkpoint.data.output
+    : taskOutput.success
+      ? taskOutput.data
+      : null;
+  const savedDraftItemIds = new Set(
+    analysis.drafts.map((draft) => draft.complaintItemId).filter(Boolean),
+  );
+  const previewDrafts =
+    research?.response.drafts.flatMap((draft) => {
+      if (savedDraftItemIds.has(draft.complaintItemId)) return [];
+      const source = analysis.sources.find(
+        (candidate) =>
+          candidate.id === draft.complaintSourceId && candidate.role === "complaint",
+      );
+      if (!source) return [];
+      const evidence = draft.evidenceSourceIds.flatMap((sourceId) => {
+        const finding = research.findings.find(
+          (candidate) => candidate.sourceId === sourceId,
+        );
+        return finding?.excerpt ? [{ sourceId, excerpt: finding.excerpt }] : [];
+      });
+      if (evidence.length !== draft.evidenceSourceIds.length) return [];
+      return [
+        ReplyDraftSchema.parse({
+          id: previewDraftId(analysis.id, draft.complaintItemId),
+          complaintDocumentId: source.documentId,
+          complaintItemId: draft.complaintItemId,
+          content: draft.content,
+          evidence,
+          unsupportedClaims: draft.unsupportedClaims,
+          revision: 1,
+          status: "draft",
+          decisions: [],
+        }),
+      ];
+    }) ?? [];
+  const drafts = [
+    ...analysis.drafts.map((draft) =>
       ReplyDraftSchema.parse({
         id: draft.id,
         complaintDocumentId: complaintDocumentId(draft.complaintSourceId),
@@ -112,6 +149,35 @@ function toSupportAnalysis(analysis: AnalysisRecord): SupportAnalysisDto {
         })),
       }),
     ),
+    ...previewDrafts,
+  ];
+  return SupportAnalysisSchema.parse({
+    id: analysis.id,
+    workspaceId: analysis.workspaceId,
+    goal: analysis.goal,
+    complaintDocumentIds: analysis.sources
+      .filter((source) => source.role === "complaint")
+      .map((source) => source.documentId),
+    faqDocumentId: faqSource.documentId,
+    plan:
+      analysis.agentExecution.tasks.length === 0
+        ? null
+        : AgentPlanSchema.parse(analysis.agentExecution.plan),
+    status: analysis.status,
+    errorCode: analysis.errorCode,
+    aiCallCount: analysis.agentExecution.aiCallCount,
+    complaintItemCount: research?.complaintItemCount ?? null,
+    tasks: analysis.agentExecution.tasks.map((task) => ({
+      id: task.id,
+      agentId: task.agentId,
+      status: task.status,
+      errorCode: task.errorCode,
+      failureReason: task.failureReason,
+      createdAt: task.createdAt.toISOString(),
+      updatedAt: task.updatedAt.toISOString(),
+    })),
+    report,
+    drafts,
     createdAt: analysis.createdAt.toISOString(),
     updatedAt: analysis.updatedAt.toISOString(),
   });

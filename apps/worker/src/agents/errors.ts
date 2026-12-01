@@ -14,7 +14,8 @@ export class AgentOutputError extends Error {
       | "INVALID_OUTPUT"
       | "INVALID_AGENT_INPUT"
       | "INVALID_CHECKPOINT"
-      | "INVALID_FAILURE_DIAGNOSTICS",
+      | "INVALID_FAILURE_DIAGNOSTICS"
+      | "TOO_MANY_COMPLAINT_ITEMS",
   ) {
     super(code);
     this.name = "AgentOutputError";

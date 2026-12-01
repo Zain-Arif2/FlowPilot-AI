@@ -30,9 +30,7 @@ function createInviteRepository(
     createdAt: new Date(),
   };
   const invite =
-    overrides.invite === null
-      ? null
-      : { ...inviteData, ...overrides.invite };
+    overrides.invite === null ? null : { ...inviteData, ...overrides.invite };
   const workspaceInvite = {
     findUnique: vi.fn(async () => invite),
     updateMany: vi.fn(async () => ({ count: overrides.consumedCount ?? 1 })),
@@ -45,7 +43,9 @@ function createInviteRepository(
     $executeRaw: vi.fn(async () => 1),
     workspaceInvite,
     user: {
-      findUnique: vi.fn(async () => ({ email: overrides.email ?? "member@example.com" })),
+      findUnique: vi.fn(async () => ({
+        email: overrides.email ?? "member@example.com",
+      })),
     },
     workspaceMember,
     workspace: {
@@ -113,7 +113,9 @@ describe("workspace invite acceptance", () => {
     async ({ invite, code }) => {
       const { repository, transaction } = createInviteRepository({ invite });
 
-      await expect(repository.acceptInvite(userId, "a".repeat(64))).rejects.toMatchObject({
+      await expect(
+        repository.acceptInvite(userId, "a".repeat(64)),
+      ).rejects.toMatchObject({
         code,
       });
       expect(transaction.workspaceMember.create).not.toHaveBeenCalled();
@@ -125,9 +127,11 @@ describe("workspace invite acceptance", () => {
       email: "different@example.com",
     });
 
-    await expect(repository.acceptInvite(userId, "a".repeat(64))).rejects.toMatchObject({
-      code: "INVITE_EMAIL_MISMATCH",
-    });
+    await expect(repository.acceptInvite(userId, "a".repeat(64))).rejects.toMatchObject(
+      {
+        code: "INVITE_EMAIL_MISMATCH",
+      },
+    );
     expect(transaction.workspaceInvite.updateMany).not.toHaveBeenCalled();
     expect(transaction.workspaceMember.create).not.toHaveBeenCalled();
   });
@@ -135,18 +139,22 @@ describe("workspace invite acceptance", () => {
   it("rejects an unknown token without creating membership", async () => {
     const { repository, transaction } = createInviteRepository({ invite: null });
 
-    await expect(repository.acceptInvite(userId, "a".repeat(64))).rejects.toMatchObject({
-      code: "INVITE_INVALID",
-    });
+    await expect(repository.acceptInvite(userId, "a".repeat(64))).rejects.toMatchObject(
+      {
+        code: "INVITE_INVALID",
+      },
+    );
     expect(transaction.workspaceMember.create).not.toHaveBeenCalled();
   });
 
   it("does not create a second membership when the single-use claim loses a race", async () => {
     const { repository, transaction } = createInviteRepository({ consumedCount: 0 });
 
-    await expect(repository.acceptInvite(userId, "a".repeat(64))).rejects.toMatchObject({
-      code: "INVITE_USED",
-    });
+    await expect(repository.acceptInvite(userId, "a".repeat(64))).rejects.toMatchObject(
+      {
+        code: "INVITE_USED",
+      },
+    );
     expect(transaction.workspaceMember.create).not.toHaveBeenCalled();
   });
 });
@@ -179,18 +187,18 @@ describe("workspace membership boundaries", () => {
     await repository.createOwned(userId, workspace.name);
 
     expect(transaction.$executeRaw).toHaveBeenCalledTimes(3);
-    expect(
-      transaction.$executeRaw.mock.invocationCallOrder[0],
-    ).toBeLessThan(transaction.$executeRaw.mock.invocationCallOrder[1] ?? 0);
-    expect(
-      transaction.$executeRaw.mock.invocationCallOrder[1],
-    ).toBeLessThan(transaction.workspace.create.mock.invocationCallOrder[0] ?? 0);
-    expect(
-      transaction.workspace.create.mock.invocationCallOrder[0],
-    ).toBeLessThan(transaction.$executeRaw.mock.invocationCallOrder[2] ?? 0);
-    expect(
-      transaction.$executeRaw.mock.invocationCallOrder[2],
-    ).toBeLessThan(transaction.workspaceMember.create.mock.invocationCallOrder[0] ?? 0);
+    expect(transaction.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      transaction.$executeRaw.mock.invocationCallOrder[1] ?? 0,
+    );
+    expect(transaction.$executeRaw.mock.invocationCallOrder[1]).toBeLessThan(
+      transaction.workspace.create.mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(transaction.workspace.create.mock.invocationCallOrder[0]).toBeLessThan(
+      transaction.$executeRaw.mock.invocationCallOrder[2] ?? 0,
+    );
+    expect(transaction.$executeRaw.mock.invocationCallOrder[2]).toBeLessThan(
+      transaction.workspaceMember.create.mock.invocationCallOrder[0] ?? 0,
+    );
   });
 
   it("queries a role using both the authenticated user and requested workspace", async () => {
@@ -209,9 +217,8 @@ describe("workspace membership boundaries", () => {
     };
     const repository = createWorkspaceRepository(client as unknown as PrismaClient);
 
-    const role = await withVerifiedWorkspaceMember(
-      { userId, workspaceId },
-      () => repository.roleFor(userId, workspaceId),
+    const role = await withVerifiedWorkspaceMember({ userId, workspaceId }, () =>
+      repository.roleFor(userId, workspaceId),
     );
 
     expect(role).toBe("member");
@@ -226,8 +233,7 @@ describe("workspace membership boundaries", () => {
     const transaction = {
       $executeRaw: vi.fn(async () => 1),
       workspaceMember: {
-        findFirst: membershipCheck,
-        findUnique: vi.fn(async () => null),
+        findUnique: membershipCheck,
       },
     };
     const client = {
@@ -242,8 +248,13 @@ describe("workspace membership boundaries", () => {
 
     expect(role).toBeNull();
     expect(membershipCheck).toHaveBeenCalledWith({
-      where: { workspaceId: otherWorkspaceId, userId },
-      select: { id: true },
+      where: {
+        workspaceId_userId: {
+          workspaceId: otherWorkspaceId,
+          userId,
+        },
+      },
+      select: { role: true },
     });
   });
 

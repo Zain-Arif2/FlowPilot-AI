@@ -66,6 +66,42 @@ export const AgentExecutionCreateRequestSchema = z
   })
   .strict();
 
+export const ResponseOutputSchema = z
+  .object({
+    drafts: z
+      .array(
+        z
+          .object({
+            complaintSourceId: UuidSchema,
+            complaintItemId: z.string().trim().min(1).max(80),
+            content: z.string().trim().min(1).max(10_000),
+            evidenceSourceIds: z.array(UuidSchema).max(20),
+            unsupportedClaims: z.array(z.string().trim().min(1).max(500)).max(20),
+          })
+          .strict(),
+      )
+      .max(36),
+    needsHumanItemIds: z.array(z.string().trim().min(1).max(80)).max(36).default([]),
+  })
+  .strict()
+  .superRefine((output, context) => {
+    const itemIds = output.drafts.map((draft) => draft.complaintItemId);
+    if (new Set(itemIds).size !== itemIds.length) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["drafts"],
+        message: "Only one draft is allowed for each complaint item.",
+      });
+    }
+    if (new Set(output.needsHumanItemIds).size !== output.needsHumanItemIds.length) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["needsHumanItemIds"],
+        message: "Human-review complaint items must be unique.",
+      });
+    }
+  });
+
 export const ResearchOutputSchema = z
   .object({
     findings: z
@@ -92,47 +128,16 @@ export const ResearchOutputSchema = z
           })
           .strict(),
       )
-      .max(20),
+      .max(36),
     missingKnowledge: z.boolean(),
     warnings: z.array(z.string().trim().min(1).max(500)).max(20),
+    response: ResponseOutputSchema.default({
+      drafts: [],
+      needsHumanItemIds: [],
+    }),
+    complaintItemCount: z.number().int().min(0).max(36).default(0),
   })
   .strict();
-
-export const ResponseOutputSchema = z
-  .object({
-    drafts: z
-      .array(
-        z
-          .object({
-            complaintSourceId: UuidSchema,
-            complaintItemId: z.string().trim().min(1).max(80),
-            content: z.string().trim().min(1).max(10_000),
-            evidenceSourceIds: z.array(UuidSchema).max(20),
-            unsupportedClaims: z.array(z.string().trim().min(1).max(500)).max(20),
-          })
-          .strict(),
-      )
-      .max(10),
-    needsHumanItemIds: z.array(z.string().trim().min(1).max(80)).max(10).default([]),
-  })
-  .strict()
-  .superRefine((output, context) => {
-    const itemIds = output.drafts.map((draft) => draft.complaintItemId);
-    if (new Set(itemIds).size !== itemIds.length) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["drafts"],
-        message: "Only one draft is allowed for each complaint item.",
-      });
-    }
-    if (new Set(output.needsHumanItemIds).size !== output.needsHumanItemIds.length) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["needsHumanItemIds"],
-        message: "Human-review complaint items must be unique.",
-      });
-    }
-  });
 
 export const ReportingOutputSchema = z
   .object({

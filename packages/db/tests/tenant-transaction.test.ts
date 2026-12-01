@@ -33,8 +33,7 @@ function createTransactionClient(workspaceExists = true) {
 
 describe("tenant transaction authorization", () => {
   it("keeps checking active membership when no verified request context exists", async () => {
-    const { client, setTenantContext, findMember } =
-      createTransactionClient(false);
+    const { client, setTenantContext, findMember } = createTransactionClient(false);
 
     await expect(
       withTenantTransaction(client, context, async () => "not reached"),
@@ -45,8 +44,7 @@ describe("tenant transaction authorization", () => {
   });
 
   it("reuses middleware-verified membership while still setting RLS context", async () => {
-    const { client, setTenantContext, findMember } =
-      createTransactionClient();
+    const { client, setTenantContext, findMember } = createTransactionClient();
 
     const result = await withVerifiedWorkspaceMember(context, () =>
       withTenantTransaction(client, context, async () => "authorized"),
@@ -57,16 +55,13 @@ describe("tenant transaction authorization", () => {
     expect(findMember).not.toHaveBeenCalled();
   });
 
-  it("does not repeat the membership lookup in the verifier", async () => {
+  it("loads the role with one membership query in the verifier", async () => {
     const { client, findMember } = createTransactionClient();
 
     await expect(
-      createWorkspaceRepository(client).roleFor(
-        context.userId,
-        context.workspaceId,
-      ),
+      createWorkspaceRepository(client).roleFor(context.userId, context.workspaceId),
     ).resolves.toBe("admin");
 
-    expect(findMember).toHaveBeenCalledTimes(2);
+    expect(findMember).toHaveBeenCalledTimes(1);
   });
 });

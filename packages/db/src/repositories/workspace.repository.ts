@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient, WorkspaceMemberRole } from "@prisma/client";
 import {
+  findWorkspaceMemberRole,
   TenantAccessError,
   withTenantTransaction,
   withUserTransaction,
@@ -8,12 +9,7 @@ import {
 import { measureDatabaseQuery } from "../query-metrics.js";
 
 export class WorkspaceMembershipError extends Error {
-  constructor(
-    readonly code:
-      | "ADMIN_REQUIRED"
-      | "LAST_ADMIN"
-      | "MEMBER_NOT_FOUND",
-  ) {
+  constructor(readonly code: "ADMIN_REQUIRED" | "LAST_ADMIN" | "MEMBER_NOT_FOUND") {
     super(code);
     this.name = "WorkspaceMembershipError";
   }
@@ -119,23 +115,11 @@ export function createWorkspaceRepository(client: PrismaClient) {
       });
     },
 
-    async roleFor(userId: string, workspaceId: string): Promise<WorkspaceMemberRole | null> {
-      try {
-        return await withTenantTransaction(
-          client,
-          { userId, workspaceId },
-          async (transaction) => {
-            const member = await transaction.workspaceMember.findUnique({
-              where: { workspaceId_userId: { workspaceId, userId } },
-              select: { role: true },
-            });
-            return member?.role ?? null;
-          },
-        );
-      } catch (error) {
-        if (error instanceof TenantAccessError) return null;
-        throw error;
-      }
+    async roleFor(
+      userId: string,
+      workspaceId: string,
+    ): Promise<WorkspaceMemberRole | null> {
+      return findWorkspaceMemberRole(client, { userId, workspaceId });
     },
 
     async isOwner(userId: string, workspaceId: string): Promise<boolean> {
@@ -370,7 +354,11 @@ export function createWorkspaceRepository(client: PrismaClient) {
           select: { id: true, name: true },
         });
         if (!workspace) throw new WorkspaceInviteError("INVITE_INVALID");
-        return { workspaceId: workspace.id, workspaceName: workspace.name, role: invite.role };
+        return {
+          workspaceId: workspace.id,
+          workspaceName: workspace.name,
+          role: invite.role,
+        };
       });
     },
   };

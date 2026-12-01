@@ -115,9 +115,10 @@ export const SupportAnalysisSchema = z
     status: SupportAnalysisStatusSchema,
     errorCode: z.string().max(80).nullable(),
     aiCallCount: z.number().int().nonnegative().default(0),
+    complaintItemCount: z.number().int().nonnegative().nullable().default(null),
     tasks: z.array(SupportAnalysisTaskSchema).max(4),
     report: SupportReportSchema.nullable(),
-    drafts: z.array(ReplyDraftSchema).max(10),
+    drafts: z.array(ReplyDraftSchema).max(36),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
   })

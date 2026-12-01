@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  parseComplaintItems,
   ReplyDraftEditRequestSchema,
   ReplyDecisionRequestSchema,
   SupportAnalysisCreateRequestSchema,
@@ -11,6 +12,25 @@ const secondComplaintId = "00000000-0000-4000-8000-000000000002";
 const faqId = "00000000-0000-4000-8000-000000000003";
 
 describe("support analysis contracts", () => {
+  it("splits complaint headers, blank-line blocks, and one-per-line files", () => {
+    expect(
+      parseComplaintItems(
+        "Complaint 1 - Alice\nMy order is late.\n\nComplaint 2 - Bob\nMy item arrived broken.",
+      ),
+    ).toEqual([
+      { text: "My order is late.", customerName: "Alice" },
+      { text: "My item arrived broken.", customerName: "Bob" },
+    ]);
+    expect(parseComplaintItems("First complaint\n\nSecond complaint")).toEqual([
+      { text: "First complaint", customerName: null },
+      { text: "Second complaint", customerName: null },
+    ]);
+    expect(parseComplaintItems("First complaint\nSecond complaint")).toEqual([
+      { text: "First complaint", customerName: null },
+      { text: "Second complaint", customerName: null },
+    ]);
+  });
+
   it("requires a goal, at least one unique complaint, and a distinct FAQ", () => {
     const valid = {
       goal: "Respond to the billing complaint using our policy.",

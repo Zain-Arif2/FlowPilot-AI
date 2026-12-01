@@ -1,5 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { Prisma, PrismaClient } from "@prisma/client";
+import type {
+  Prisma,
+  PrismaClient,
+  WorkspaceMemberRole as PrismaWorkspaceMemberRole,
+} from "@prisma/client";
 import { measureDatabaseQuery, recordRequestTiming } from "./query-metrics.js";
 
 export interface TenantContext {
@@ -56,36 +60,87 @@ export async function withTenantTransaction<T>(
   operation: (transaction: Prisma.TransactionClient) => Promise<T>,
 ): Promise<T> {
   const transactionStartedAt = performance.now();
-  return client.$transaction(async (transaction) => {
+  try {
+    return await client.$transaction(async (transaction) => {
+      recordRequestTiming(
+        "connectionAcquireAndBeginMs",
+        performance.now() - transactionStartedAt,
+      );
+      await measureDatabaseQuery(
+        () =>
+          transaction.$executeRaw`
+            SELECT
+              set_config('app.user_id', ${context.userId}, true),
+              set_config('app.workspace_id', ${context.workspaceId}, true)
+          `,
+        "tenantContextQueryMs",
+      );
+
+      if (!isWorkspaceMemberVerified(context)) {
+        const workspace = await measureDatabaseQuery(
+          () =>
+            transaction.workspaceMember.findFirst({
+              where: {
+                workspaceId: context.workspaceId,
+                userId: context.userId,
+              },
+              select: { id: true },
+            }),
+          "workspaceMembershipQueryMs",
+        );
+        if (!workspace) throw new TenantAccessError();
+      }
+
+      return operation(transaction);
+    }, TENANT_TRANSACTION_OPTIONS);
+  } finally {
     recordRequestTiming(
-      "connectionAcquireAndBeginMs",
+      "tenantTransactionMs",
       performance.now() - transactionStartedAt,
     );
-    await measureDatabaseQuery(
-      () =>
-        transaction.$executeRaw`
-          SELECT
-            set_config('app.user_id', ${context.userId}, true),
-            set_config('app.workspace_id', ${context.workspaceId}, true)
-        `,
-      "tenantContextQueryMs",
-    );
+  }
+}
 
-    if (!isWorkspaceMemberVerified(context)) {
-      const workspace = await measureDatabaseQuery(
+export async function findWorkspaceMemberRole(
+  client: PrismaClient,
+  context: TenantContext,
+): Promise<PrismaWorkspaceMemberRole | null> {
+  const transactionStartedAt = performance.now();
+  try {
+    return await client.$transaction(async (transaction) => {
+      recordRequestTiming(
+        "connectionAcquireAndBeginMs",
+        performance.now() - transactionStartedAt,
+      );
+      await measureDatabaseQuery(
         () =>
-          transaction.workspaceMember.findFirst({
-            where: {
-              workspaceId: context.workspaceId,
-              userId: context.userId,
-            },
-            select: { id: true },
-          }),
+          transaction.$executeRaw`
+            SELECT
+              set_config('app.user_id', ${context.userId}, true),
+              set_config('app.workspace_id', ${context.workspaceId}, true)
+          `,
+        "tenantContextQueryMs",
+      );
+      return measureDatabaseQuery(
+        () =>
+          transaction.workspaceMember
+            .findUnique({
+              where: {
+                workspaceId_userId: {
+                  workspaceId: context.workspaceId,
+                  userId: context.userId,
+                },
+              },
+              select: { role: true },
+            })
+            .then((member) => member?.role ?? null),
         "workspaceMembershipQueryMs",
       );
-      if (!workspace) throw new TenantAccessError();
-    }
-
-    return operation(transaction);
-  }, TENANT_TRANSACTION_OPTIONS);
+    }, TENANT_TRANSACTION_OPTIONS);
+  } finally {
+    recordRequestTiming(
+      "tenantTransactionMs",
+      performance.now() - transactionStartedAt,
+    );
+  }
 }

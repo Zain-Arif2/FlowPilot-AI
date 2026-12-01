@@ -607,7 +607,9 @@ model ReplyDraft {
   decisions         ReplyDecision[]
 
   @@unique([workspaceId, id])
-  @@unique([workspaceId, analysisId, complaintSourceId])
+  // Prisma 6.19 cannot model partial indexes. Preserve ReplyDraft_legacy_file_key
+  // in future migrations; see the guarded migration test.
+  @@unique([workspaceId, analysisId, complaintSourceId, complaintItemId], map: "ReplyDraft_item_key")
   @@index([workspaceId, analysisId, status])
 }
 

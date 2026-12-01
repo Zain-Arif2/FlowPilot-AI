@@ -106,11 +106,17 @@ const definitions: readonly RegisteredAgent[] = [
         },
         complaintFindings: {
           type: "array",
-          maxItems: 20,
+          maxItems: 3,
           items: {
             type: "object",
             additionalProperties: false,
-            required: ["claim", "complaintItemId", "evidenceIds"],
+            required: [
+              "claim",
+              "complaintItemId",
+              "evidenceIds",
+              "replyContent",
+              "unsupportedClaims",
+            ],
             properties: {
               claim: { type: "string", minLength: 1, maxLength: 1_000 },
               complaintItemId: { type: "string", maxLength: 80 },
@@ -118,6 +124,12 @@ const definitions: readonly RegisteredAgent[] = [
                 type: "array",
                 maxItems: 20,
                 items: { type: "string", maxLength: 100 },
+              },
+              replyContent: { type: ["string", "null"], maxLength: 10_000 },
+              unsupportedClaims: {
+                type: "array",
+                maxItems: 20,
+                items: { type: "string", minLength: 1, maxLength: 500 },
               },
             },
           },

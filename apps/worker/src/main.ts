@@ -97,6 +97,10 @@ export async function startWorkerFoundation(): Promise<void> {
     allowDataCollectionFallback,
     nodeEnv: process.env.NODE_ENV,
   });
+  workerLogger.info(
+    { allowNonZdr, allowDataCollectionFallback },
+    "OpenRouter privacy settings loaded",
+  );
   const redisUrl = required("REDIS_URL");
   const redisTarget = parseRedisUrl(redisUrl);
   await prisma.$connect();
@@ -175,6 +179,8 @@ export async function startWorkerFoundation(): Promise<void> {
     timeoutMs: openRouterTimeoutMs,
     allowNonZdr,
     allowDataCollectionFallback,
+    onRequestAttempt: (attempt) =>
+      workerLogger.info(attempt, "OpenRouter agent request attempt"),
     onDataCollectionFallback: () =>
       workerLogger.warn(
         { model: openRouterModel, dataCollection: "allow" },

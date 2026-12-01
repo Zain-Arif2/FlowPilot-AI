@@ -23,7 +23,7 @@ describe("agent contracts", () => {
         name: "Research",
         role: "research",
         instructions: "Use approved knowledge only.",
-        allowedToolIds: ["knowledge.search_approved"],
+        allowedToolIds: ["support.read_analysis_sources"],
         status: "enabled",
       }).id,
     ).toBe("research");
@@ -104,7 +104,7 @@ describe("agent contracts", () => {
       maxPlanTasks: 4,
       maxDependencyDepth: 3,
       maxRetriesPerTask: 1,
-      maxAiCallsPerExecution: 5,
+      maxAiCallsPerExecution: 8,
     });
   });
 

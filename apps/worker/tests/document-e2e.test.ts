@@ -13,6 +13,7 @@ const workspaceId = "00000000-0000-4000-8000-000000000002";
 const documentId = "00000000-0000-4000-8000-000000000003";
 const workflowId = "00000000-0000-4000-8000-000000000004";
 const reportId = "00000000-0000-4000-8000-000000000005";
+const sourceText = "Service agreement effective 2026-12-01. Action: Sign and archive.";
 
 const workflowDefinition: WorkflowDefinition = {
   version: 1,
@@ -39,7 +40,6 @@ const workflowDefinition: WorkflowDefinition = {
 
 function createE2EHarness(options: { pauseBeforeReportStep?: boolean } = {}) {
   const sourceObjectKey = `workspaces/${workspaceId}/documents/${documentId}/source`;
-  const sourceText = "Service agreement effective 2026-12-01. Action: Sign and archive.";
   const objects = new Map<string, Uint8Array>([
     [sourceObjectKey, new TextEncoder().encode(sourceText)],
   ]);
@@ -329,7 +329,14 @@ describe("document workflow end-to-end", () => {
     await harness.validateDocument({ documentId, workspaceId, userId });
     const readyDoc = harness.getDocumentState();
     expect(readyDoc.status).toBe("ready");
-    expect(readyDoc.textPublicId).toBeTruthy();
+    expect(readyDoc.textPublicId).toMatch(
+      new RegExp(
+        `^flowpilot/workspaces/${workspaceId}/documents/${documentId}/text/[0-9a-f-]+\\.txt$`,
+      ),
+    );
+    expect(
+      await harness.storage.readObject(readyDoc.textPublicId ?? ""),
+    ).toEqual(new TextEncoder().encode(sourceText));
 
     // 2. Idempotent execution creation with the same idempotency key returns the same run.
     const firstCreate = harness.executionRepo.createIdempotent({

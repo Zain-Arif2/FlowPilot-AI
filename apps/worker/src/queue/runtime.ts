@@ -1,4 +1,4 @@
-import { Queue, QueueEvents, Worker, type Job } from "bullmq";
+import { Queue, Worker, type Job } from "bullmq";
 import { Redis } from "ioredis";
 import { buildRedisClientOptions } from "@flowpilot/shared/redis";
 import {
@@ -26,13 +26,13 @@ export interface QueueRuntime {
   readonly documentQueue: Queue<DocumentValidationJob>;
   readonly cleanupQueue: Queue<CleanupJob>;
   readonly agentQueue: Queue<AgentExecutionJob>;
-  readonly workflowEvents: QueueEvents;
-  readonly outboxEvents: QueueEvents;
-  readonly documentEvents: QueueEvents;
-  readonly cleanupEvents: QueueEvents;
-  readonly agentEvents: QueueEvents;
   close(): Promise<void>;
 }
+
+const WORKER_IDLE_OPTIONS = {
+  drainDelay: 30,
+  stalledInterval: 30_000,
+} as const;
 
 export function createQueueRuntime(redisUrl: string): QueueRuntime {
   const connection = new Redis(redisUrl, buildRedisClientOptions(redisUrl, "bullmq"));
@@ -43,11 +43,6 @@ export function createQueueRuntime(redisUrl: string): QueueRuntime {
   });
   const cleanupQueue = new Queue<CleanupJob>(CLEANUP_QUEUE, { connection });
   const agentQueue = new Queue<AgentExecutionJob>(AGENT_QUEUE, { connection });
-  const workflowEvents = new QueueEvents(WORKFLOW_QUEUE, { connection });
-  const outboxEvents = new QueueEvents(OUTBOX_QUEUE, { connection });
-  const documentEvents = new QueueEvents(DOCUMENT_QUEUE, { connection });
-  const cleanupEvents = new QueueEvents(CLEANUP_QUEUE, { connection });
-  const agentEvents = new QueueEvents(AGENT_QUEUE, { connection });
 
   return {
     connection,
@@ -56,18 +51,8 @@ export function createQueueRuntime(redisUrl: string): QueueRuntime {
     documentQueue,
     cleanupQueue,
     agentQueue,
-    workflowEvents,
-    outboxEvents,
-    documentEvents,
-    cleanupEvents,
-    agentEvents,
     async close() {
       await Promise.all([
-        workflowEvents.close(),
-        outboxEvents.close(),
-        documentEvents.close(),
-        cleanupEvents.close(),
-        agentEvents.close(),
         workflowQueue.close(),
         outboxQueue.close(),
         documentQueue.close(),
@@ -89,7 +74,7 @@ export function createAgentWorker(
       const payload = AgentExecutionJobSchema.parse(job.data);
       await processor(payload);
     },
-    { connection, concurrency: 2 },
+    { connection, concurrency: 2, ...WORKER_IDLE_OPTIONS },
   );
 }
 
@@ -108,7 +93,7 @@ export function createWorkflowWorker(
       const payload = WorkflowExecutionJobSchema.parse(job.data);
       await processor(payload, job);
     },
-    { connection, concurrency: 4 },
+    { connection, concurrency: 4, ...WORKER_IDLE_OPTIONS },
   );
 }
 
@@ -122,7 +107,7 @@ export function createOutboxWorker(
       const payload = OutboxDispatchJobSchema.parse(job.data);
       await processor(payload);
     },
-    { connection, concurrency: 2 },
+    { connection, concurrency: 2, ...WORKER_IDLE_OPTIONS },
   );
 }
 
@@ -136,7 +121,7 @@ export function createDocumentWorker(
       const payload = DocumentValidationJobSchema.parse(job.data);
       await processor(payload);
     },
-    { connection, concurrency: 2 },
+    { connection, concurrency: 2, ...WORKER_IDLE_OPTIONS },
   );
 }
 
@@ -150,6 +135,6 @@ export function createCleanupWorker(
       const payload = CleanupJobSchema.parse(job.data);
       await processor(payload);
     },
-    { connection, concurrency: 2 },
+    { connection, concurrency: 2, ...WORKER_IDLE_OPTIONS },
   );
 }

@@ -1,9 +1,5 @@
 import { z } from "zod";
-import {
-  AgentIdSchema,
-  AgentPlanSchema,
-  AgentTaskStatusSchema,
-} from "./agents.js";
+import { AgentIdSchema, AgentPlanSchema, AgentTaskStatusSchema } from "./agents.js";
 import { UuidSchema } from "./common.js";
 
 export const SupportAnalysisStatusSchema = z.enum([
@@ -24,7 +20,9 @@ export const SupportAnalysisCreateRequestSchema = z
   })
   .strict()
   .superRefine((input, context) => {
-    if (new Set(input.complaintDocumentIds).size !== input.complaintDocumentIds.length) {
+    if (
+      new Set(input.complaintDocumentIds).size !== input.complaintDocumentIds.length
+    ) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["complaintDocumentIds"],
@@ -57,6 +55,8 @@ export const SupportFindingSchema = z
     sourceId: UuidSchema,
     excerpt: z.string().trim().min(1).max(1_000),
     sourceRole: SupportSourceRoleSchema,
+    complaintItemId: z.string().trim().min(1).max(80).optional(),
+    needsHuman: z.boolean().optional(),
   })
   .strict();
 

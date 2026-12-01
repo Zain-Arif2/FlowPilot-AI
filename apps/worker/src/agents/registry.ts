@@ -76,7 +76,7 @@ const definitions: readonly RegisteredAgent[] = [
       name: "Research",
       role: "research",
       instructions:
-        "Research v1: use only results from the approved-knowledge tool. Mark missing knowledge explicitly. Never infer facts without a source.",
+        "Research v2: use only the provided approved-knowledge evidence IDs. Leave evidenceIds empty when the FAQ cannot answer a complaint, and never infer policy.",
       allowedToolIds: ["support.read_analysis_sources"],
       status: "enabled",
     },
@@ -85,7 +85,7 @@ const definitions: readonly RegisteredAgent[] = [
     {
       type: "object",
       additionalProperties: false,
-      required: ["findings", "complaintFindings", "missingKnowledge", "warnings"],
+      required: ["findings", "complaintFindings"],
       properties: {
         findings: {
           type: "array",
@@ -93,11 +93,14 @@ const definitions: readonly RegisteredAgent[] = [
           items: {
             type: "object",
             additionalProperties: false,
-            required: ["claim", "sourceId", "excerpt"],
+            required: ["claim", "evidenceIds"],
             properties: {
               claim: { type: "string", minLength: 1, maxLength: 1_000 },
-              sourceId: { type: ["string", "null"], format: "uuid" },
-              excerpt: { type: ["string", "null"], maxLength: 1_000 },
+              evidenceIds: {
+                type: "array",
+                maxItems: 20,
+                items: { type: "string", maxLength: 100 },
+              },
             },
           },
         },
@@ -107,19 +110,17 @@ const definitions: readonly RegisteredAgent[] = [
           items: {
             type: "object",
             additionalProperties: false,
-            required: ["claim", "sourceId", "excerpt"],
+            required: ["claim", "complaintItemId", "evidenceIds"],
             properties: {
               claim: { type: "string", minLength: 1, maxLength: 1_000 },
-              sourceId: { type: "string", format: "uuid" },
-              excerpt: { type: "string", minLength: 1, maxLength: 1_000 },
+              complaintItemId: { type: "string", maxLength: 80 },
+              evidenceIds: {
+                type: "array",
+                maxItems: 20,
+                items: { type: "string", maxLength: 100 },
+              },
             },
           },
-        },
-        missingKnowledge: { type: "boolean" },
-        warnings: {
-          type: "array",
-          maxItems: 20,
-          items: { type: "string", minLength: 1, maxLength: 500 },
         },
       },
     },

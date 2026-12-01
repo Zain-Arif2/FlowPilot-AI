@@ -5,7 +5,7 @@ export const AGENT_LIMITS = {
   maxPlanTasks: 4,
   maxDependencyDepth: 3,
   maxRetriesPerTask: 1,
-  maxAiCallsPerExecution: 5,
+  maxAiCallsPerExecution: 8,
 } as const;
 
 export const AgentIdSchema = z.enum(["research", "response", "reporting"]);
@@ -86,6 +86,9 @@ export const ResearchOutputSchema = z
             claim: z.string().trim().min(1).max(1_000),
             sourceId: UuidSchema,
             excerpt: z.string().trim().min(1).max(1_000),
+            complaintItemId: z.string().trim().min(1).max(80).optional(),
+            needsHuman: z.boolean().default(false),
+            evidenceSourceIds: z.array(UuidSchema).max(20).default([]),
           })
           .strict(),
       )

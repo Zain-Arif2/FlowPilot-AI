@@ -188,7 +188,9 @@ export function createSupportAnalysisProcessor(dependencies: {
     const research = taskOutput(execution, "research", ResearchOutputSchema);
     const response = taskOutput(execution, "response", ResponseOutputSchema);
     const reporting = taskOutput(execution, "reporting", ReportingOutputSchema);
-    const warnings = research?.warnings ?? ["Research results are unavailable."];
+    const warnings = research
+      ? [...research.warnings]
+      : ["Research results are unavailable."];
     const findings = [
       ...(research?.findings.flatMap((finding) =>
         finding.sourceId && finding.excerpt
@@ -207,8 +209,19 @@ export function createSupportAnalysisProcessor(dependencies: {
         sourceId: finding.sourceId,
         excerpt: finding.excerpt,
         sourceRole: "complaint" as const,
+        ...(finding.complaintItemId
+          ? { complaintItemId: finding.complaintItemId }
+          : {}),
+        ...(finding.needsHuman ? { needsHuman: true } : {}),
       })) ?? []),
     ];
+    const needsHumanCount =
+      research?.complaintFindings.filter((finding) => finding.needsHuman).length ?? 0;
+    if (needsHumanCount > 0) {
+      warnings.push(
+        `${needsHumanCount} complaint item${needsHumanCount === 1 ? "" : "s"} need human review because the FAQ does not answer them.`,
+      );
+    }
     if (
       research?.findings.some(
         (finding) => finding.sourceId === null || finding.excerpt === null,

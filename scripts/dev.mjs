@@ -45,7 +45,7 @@ const children = [
   }),
   spawn(
     pnpmCommand,
-    ["--filter", "@flowpilot/web", "run", "dev", "--hostname", "127.0.0.1"],
+    ["--filter", "@flowpilot/web", "exec", "next", "dev", "--hostname", "127.0.0.1"],
     {
       env: webEnvironment,
       shell: process.platform === "win32",

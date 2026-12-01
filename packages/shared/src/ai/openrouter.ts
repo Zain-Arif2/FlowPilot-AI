@@ -8,6 +8,16 @@ export interface OpenRouterConfig {
   readonly allowNonZdr?: boolean;
   readonly allowDataCollectionFallback?: boolean;
   readonly onDataCollectionFallback?: () => void;
+  readonly onRequestAttempt?: (attempt: OpenRouterRequestAttempt) => void;
+}
+
+export interface OpenRouterRequestAttempt {
+  readonly schemaName: string;
+  readonly attemptNumber: number;
+  readonly dataCollection: "deny" | "allow";
+  readonly zdr: boolean;
+  readonly requireParameters: true;
+  readonly httpStatus: number | null;
 }
 
 export interface StructuredRequest<T> {
@@ -163,37 +173,56 @@ export function createOpenRouterAdapter(
     async requestStructuredOutput<T>(request: StructuredRequest<T>): Promise<T> {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), config.timeoutMs);
+      let attemptNumber = 0;
       try {
         let dataCollection: "deny" | "allow" = "deny";
         while (true) {
           await request.beforeRequest?.();
-          const response = await fetcher(endpoint, {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${config.apiKey}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              model: config.model,
-              messages: [
-                { role: "system", content: request.systemPrompt },
-                { role: "user", content: request.userPrompt },
-              ],
-              response_format: {
-                type: "json_schema",
-                json_schema: {
-                  name: request.schemaName,
-                  strict: true,
-                  schema: request.jsonSchema,
+          const provider = {
+            require_parameters: true as const,
+            data_collection: dataCollection,
+            zdr: !allowNonZdr,
+          };
+          const requestAttempt = {
+            schemaName: request.schemaName,
+            attemptNumber: ++attemptNumber,
+            dataCollection: provider.data_collection,
+            zdr: provider.zdr,
+            requireParameters: provider.require_parameters,
+          };
+          let response: Response;
+          try {
+            response = await fetcher(endpoint, {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${config.apiKey}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                model: config.model,
+                messages: [
+                  { role: "system", content: request.systemPrompt },
+                  { role: "user", content: request.userPrompt },
+                ],
+                response_format: {
+                  type: "json_schema",
+                  json_schema: {
+                    name: request.schemaName,
+                    strict: true,
+                    schema: request.jsonSchema,
+                  },
                 },
-              },
-              provider: {
-                require_parameters: true,
-                data_collection: dataCollection,
-                zdr: !allowNonZdr,
-              },
-            }),
-            signal: controller.signal,
+                provider,
+              }),
+              signal: controller.signal,
+            });
+          } catch (error) {
+            config.onRequestAttempt?.({ ...requestAttempt, httpStatus: null });
+            throw error;
+          }
+          config.onRequestAttempt?.({
+            ...requestAttempt,
+            httpStatus: response.status,
           });
 
           if (response.status === 429) {

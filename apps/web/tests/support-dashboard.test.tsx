@@ -165,6 +165,20 @@ const partialAnalysisWithDraft: SupportAnalysisDto = {
   drafts: [draft],
 };
 
+const timedPartialAnalysis: SupportAnalysisDto = {
+  ...rateLimitedAnalysis,
+  tasks: rateLimitedAnalysis.tasks.map((task, index) => ({
+    ...task,
+    createdAt: "2026-01-01T00:00:10.000Z",
+    updatedAt: [
+      "2026-01-01T00:01:10.000Z",
+      "2026-01-01T00:01:20.000Z",
+      "2026-01-01T00:01:25.000Z",
+    ][index],
+  })),
+  updatedAt: "2026-01-01T00:01:25.000Z",
+};
+
 const runningAnalysis: SupportAnalysisDto = {
   ...completedAnalysis,
   status: "running",
@@ -173,7 +187,7 @@ const runningAnalysis: SupportAnalysisDto = {
     {
       id: "00000000-0000-4000-8000-000000000071",
       agentId: "research",
-      status: "running",
+      status: "succeeded",
       errorCode: null,
       createdAt: "2026-01-01T00:00:10.000Z",
       updatedAt: "2026-01-01T00:00:20.000Z",
@@ -181,10 +195,10 @@ const runningAnalysis: SupportAnalysisDto = {
     {
       id: "00000000-0000-4000-8000-000000000072",
       agentId: "response",
-      status: "pending",
+      status: "running",
       errorCode: null,
       createdAt: "2026-01-01T00:00:20.000Z",
-      updatedAt: "2026-01-01T00:00:20.000Z",
+      updatedAt: "2026-01-01T00:00:30.000Z",
     },
     {
       id: "00000000-0000-4000-8000-000000000073",
@@ -372,7 +386,7 @@ describe("support dashboard", () => {
     );
     expect(progress.querySelectorAll('li[data-status="waiting"]')).toHaveLength(3);
     for (const waitingStep of progress.querySelectorAll('li[data-status="waiting"]')) {
-      expect(waitingStep.textContent).toMatch(/waiting\s+·\s+0s elapsed/);
+      expect(waitingStep.textContent).not.toContain("elapsed");
     }
     expect(screen.queryByRole("button", { name: "Review reply drafts" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
@@ -397,18 +411,62 @@ describe("support dashboard", () => {
     expect(progress.querySelector('li[data-status="done"]')?.textContent).toMatch(
       /done\s+·\s+10s elapsed/,
     );
+    expect(progress.querySelectorAll('li[data-status="done"]')[1]?.textContent).toMatch(
+      /done\s+·\s+10s elapsed/,
+    );
     expect(progress.querySelector('li[data-status="running"]')?.textContent).toMatch(
       /running\s+·\s+\d+m \d+s elapsed/,
     );
-    expect(progress.querySelectorAll('li[data-status="waiting"]')).toHaveLength(2);
+    expect(progress.querySelectorAll('li[data-status="waiting"]')).toHaveLength(1);
     for (const waitingStep of progress.querySelectorAll('li[data-status="waiting"]')) {
-      expect(waitingStep.textContent).toMatch(/waiting\s+·\s+\d+m \d+s elapsed/);
+      expect(waitingStep.textContent).not.toContain("elapsed");
     }
     expect(
       screen.getByText(/You can leave this page and return from History/),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Review reply drafts" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
+  it("clears a transient polling error after a successful status refresh", async () => {
+    vi.useFakeTimers();
+    let analysisReads = 0;
+    installFetch((url) => {
+      if (!url.endsWith("/analyses")) {
+        throw new Error(`Unexpected dashboard request: ${url}`);
+      }
+      analysisReads += 1;
+      if (analysisReads === 1) return jsonResponse([runningAnalysis]);
+      if (analysisReads === 2) {
+        return new Response("Temporary server error.", { status: 500 });
+      }
+      return jsonResponse([rateLimitedAnalysis]);
+    });
+    render(
+      <SupportDashboard
+        workspace={workspace}
+        documents={documents}
+        onReload={async () => {}}
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Open analysis" }));
+    expect(screen.getByRole("heading", { name: "In progress" })).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_000);
+    });
+    expect(screen.getByText("The server returned an invalid response.")).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_000);
+    });
+    expect(screen.queryByText("The server returned an invalid response.")).toBeNull();
+    expect(screen.getByText("Needs attention")).toBeTruthy();
   });
 
   it("keeps a completed analysis without drafts on progress and hides review actions", async () => {
@@ -457,6 +515,29 @@ describe("support dashboard", () => {
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Review reply drafts" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
+  it("measures dependent step durations from the preceding step completion", async () => {
+    installFetch(() => jsonResponse([timedPartialAnalysis]));
+    render(
+      <SupportDashboard
+        workspace={workspace}
+        documents={documents}
+        onReload={async () => {}}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open analysis" }));
+
+    const progress = screen.getByRole("list", { name: "Analysis progress" });
+    const stepText = (label: string) =>
+      within(progress).getByText(label).closest("li")?.textContent ?? "";
+    expect(stepText("Preparing your analysis")).toMatch(/done\s+·\s+10s elapsed/);
+    expect(stepText("Reviewing your files")).toMatch(/failed\s+·\s+1m 0s elapsed/);
+    expect(stepText("Preparing reply drafts")).toMatch(/failed\s+·\s+10s elapsed/);
+    expect(stepText("Preparing your summary")).toMatch(
+      /prepared · run needs attention\s+·\s+5s elapsed/,
+    );
   });
 
   it("creates an analysis only after a ready complaint, FAQ, and goal are selected", async () => {

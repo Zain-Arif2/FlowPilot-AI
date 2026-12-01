@@ -57,7 +57,7 @@ interface ProgressStep {
   readonly id: string;
   readonly label: string;
   readonly status: ProgressStatus;
-  readonly elapsedMs: number;
+  readonly elapsedMs: number | null;
 }
 
 const PROGRESS_TASKS = [
@@ -75,12 +75,10 @@ function taskProgressStatus(
 ): ProgressStatus {
   if (status === "succeeded") return "done";
   if (status === "running") return "running";
-  if (status === "failed") return "failed";
+  if (status === "failed" || status === "blocked" || status === "skipped") {
+    return "failed";
+  }
   return "waiting";
-}
-
-function elapsedBetween(start: string, end: string): number {
-  return Math.max(0, Date.parse(end) - Date.parse(start));
 }
 
 function progressSteps(
@@ -109,31 +107,40 @@ function progressSteps(
     id: "preparation",
     label: "Preparing your analysis",
     status: planStatus,
-    elapsedMs: Math.max(0, planEnd - Date.parse(analysis.createdAt)),
+    elapsedMs:
+      planStatus === "waiting"
+        ? null
+        : Math.max(0, planEnd - Date.parse(analysis.createdAt)),
   };
-  const reviewSteps = PROGRESS_TASKS.map(({ agentId, label }) => {
+  const reviewSteps = PROGRESS_TASKS.map(({ agentId, label }, index) => {
     const task = analysis.tasks.find((candidate) => candidate.agentId === agentId);
+    const previousTasks = PROGRESS_TASKS.slice(0, index)
+      .map(({ agentId: previousAgentId }) =>
+        analysis.tasks.find((candidate) => candidate.agentId === previousAgentId),
+      )
+      .filter((candidate) => candidate !== undefined);
+    const previousTask = previousTasks[previousTasks.length - 1];
+    const startedAt = previousTask?.updatedAt ?? task?.createdAt ?? analysis.createdAt;
     const status: ProgressStatus = task
       ? taskProgressStatus(task.status)
       : analysis.status === "succeeded"
         ? "done"
         : "waiting";
-    const elapsedMs = !task
-      ? 0
-      : task.status === "running"
-        ? Math.max(
-            0,
-            now - Date.parse(task.updatedAt ?? task.createdAt ?? analysis.createdAt),
-          )
-        : task.status === "succeeded" ||
-            task.status === "failed" ||
-            task.status === "blocked" ||
-            task.status === "skipped"
-          ? elapsedBetween(
-              task.createdAt ?? analysis.createdAt,
-              task.updatedAt ?? analysis.updatedAt,
-            )
-          : Math.max(0, now - Date.parse(task.createdAt ?? analysis.createdAt));
+    const elapsedMs =
+      !task || status === "waiting"
+        ? null
+        : task.status === "running"
+          ? Math.max(0, now - Date.parse(startedAt))
+          : task.status === "succeeded" ||
+              task.status === "failed" ||
+              task.status === "blocked" ||
+              task.status === "skipped"
+            ? Math.max(
+                0,
+                Date.parse(task.updatedAt ?? analysis.updatedAt) -
+                  Date.parse(startedAt),
+              )
+            : Math.max(0, now - Date.parse(startedAt));
     return {
       id: agentId,
       label,
@@ -142,6 +149,20 @@ function progressSteps(
     };
   });
   return [preparation, ...reviewSteps];
+}
+
+function progressStatusLabel(
+  progress: ProgressStep,
+  analysis: SupportAnalysisDto,
+): string {
+  if (
+    progress.id === "reporting" &&
+    progress.status === "done" &&
+    analysis.status !== "succeeded"
+  ) {
+    return "prepared · run needs attention";
+  }
+  return progress.status;
 }
 
 function formatElapsed(elapsedMs: number): string {
@@ -238,6 +259,7 @@ export function SupportDashboard({
       `${workspacePath}/analyses`,
       SupportAnalysisListSchema,
     );
+    setError("");
     setAnalyses(list);
     setActiveAnalysis((current) =>
       current ? (list.find((analysis) => analysis.id === current.id) ?? current) : null,
@@ -285,6 +307,7 @@ export function SupportDashboard({
           SupportAnalysisListSchema,
         );
         if (active) {
+          setError("");
           setAnalyses(current);
           setActiveAnalysis((selected) =>
             selected
@@ -876,7 +899,10 @@ export function SupportDashboard({
                 >
                   <span>{progress.label}</span>
                   <span className="shrink-0 text-[#686876]">
-                    {progress.status} · {formatElapsed(progress.elapsedMs)}
+                    {progressStatusLabel(progress, activeAnalysis)}
+                    {progress.elapsedMs === null
+                      ? ""
+                      : ` · ${formatElapsed(progress.elapsedMs)}`}
                   </span>
                 </li>
               ))}
@@ -940,6 +966,11 @@ export function SupportDashboard({
                     className="rounded-lg border border-[#e6e6ee] p-3"
                   >
                     <p className="text-sm font-medium">{finding.claim}</p>
+                    {finding.needsHuman ? (
+                      <p className="mt-1 text-xs font-semibold text-amber-800">
+                        Needs human review
+                      </p>
+                    ) : null}
                     <p className="mt-1 text-xs text-[#686876]">
                       {finding.sourceRole === "faq"
                         ? "FAQ evidence"

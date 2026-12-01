@@ -304,9 +304,11 @@ function normalizeSelection(
     const needsHuman = evidenceSourceIds.length === 0 || unsafeContent;
     complaintsById.set(item.id, {
       claim:
-        policyChoices.length > 0
-          ? "The FAQ contains relevant policy information."
-          : finding.claim,
+        unsafeContent
+          ? "A safe reply could not be verified against the FAQ."
+          : policyChoices.length > 0
+            ? "The FAQ contains relevant policy information."
+            : finding.claim,
       sourceId: item.sourceId,
       excerpt: item.excerpt,
       complaintItemId: item.id,

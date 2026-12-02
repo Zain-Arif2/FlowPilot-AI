@@ -6,8 +6,8 @@ import { ArrowRight, Menu, X } from "lucide-react";
 import { FlowPilotLogo } from "../../components/brand/flowpilot-logo.js";
 
 const NAV_LINKS = [
+  { href: "#features", label: "Features" },
   { href: "#how-it-works", label: "How it works" },
-  { href: "#team-and-approval", label: "Your team" },
 ] as const;
 
 export function LandingNavbar() {
@@ -83,7 +83,7 @@ export function LandingNavbar() {
             <a
               key={item.href}
               href={item.href}
-              className="rounded-md px-2.5 py-2 text-sm font-medium text-[#c2c0d0] transition-colors hover:text-white"
+              className="rounded-md px-2.5 py-2 text-sm font-medium text-[#c2c0d0] transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b7a5ff]"
             >
               {item.label}
             </a>
@@ -93,8 +93,8 @@ export function LandingNavbar() {
         <div className="hidden items-center gap-2.5 md:flex">
           {isAuthenticated ? (
             <Link
-              href="/app"
-              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#6d4aff] px-4 text-sm font-medium text-white shadow-xs transition-colors hover:bg-[#5b3be0]"
+              href="/dashboard"
+              className="inline-flex h-11 items-center justify-center gap-1.5 rounded-lg bg-[#6d4aff] px-4 text-sm font-medium text-white shadow-xs transition-colors hover:bg-[#5b3be0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b7a5ff]"
             >
               Open Workspace
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -103,13 +103,13 @@ export function LandingNavbar() {
             <>
               <Link
                 href="/login"
-                className="inline-flex h-9 items-center justify-center rounded-lg px-3.5 text-sm font-medium text-[#d4d2e0] transition-colors hover:bg-white/10 hover:text-white"
+                className="inline-flex h-11 items-center justify-center rounded-lg px-3.5 text-sm font-medium text-[#d4d2e0] transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b7a5ff]"
               >
-                Log in
+                Sign in
               </Link>
               <Link
                 href="/signup"
-                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#6d4aff] px-4 text-sm font-medium text-white shadow-xs transition-colors hover:bg-[#5b3be0]"
+                className="inline-flex h-11 items-center justify-center gap-1.5 rounded-lg bg-[#6d4aff] px-4 text-sm font-medium text-white shadow-xs transition-colors hover:bg-[#5b3be0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b7a5ff]"
               >
                 Get started
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -125,7 +125,7 @@ export function LandingNavbar() {
           aria-expanded={mobileOpen}
           aria-controls="landing-mobile-menu"
           aria-label={mobileOpen ? "Close menu" : "Open menu"}
-          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 text-[#d4d2e0] hover:bg-white/10 hover:text-white md:hidden"
+          className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-white/15 text-[#d4d2e0] hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b7a5ff] md:hidden"
         >
           {mobileOpen ? (
             <X className="h-4 w-4" aria-hidden="true" />
@@ -147,7 +147,7 @@ export function LandingNavbar() {
                 key={item.href}
                 href={item.href}
                 onClick={() => setMobileOpen(false)}
-                className="block rounded-lg px-3 py-2 text-sm font-medium text-[#d4d2e0] hover:bg-white/10 hover:text-white"
+                className="block rounded-lg px-3 py-3 text-sm font-medium text-[#d4d2e0] hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b7a5ff]"
               >
                 {item.label}
               </a>
@@ -156,9 +156,9 @@ export function LandingNavbar() {
           <div className="mt-4 flex flex-col gap-2 border-t border-white/10 pt-4">
             {isAuthenticated ? (
               <Link
-                href="/app"
+                href="/dashboard"
                 onClick={() => setMobileOpen(false)}
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-[#6d4aff] px-4 text-sm font-medium text-white hover:bg-[#5b3be0]"
+                className="inline-flex h-11 items-center justify-center gap-1.5 rounded-lg bg-[#6d4aff] px-4 text-sm font-medium text-white hover:bg-[#5b3be0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b7a5ff]"
               >
                 Open Workspace
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -168,14 +168,14 @@ export function LandingNavbar() {
                 <Link
                   href="/login"
                   onClick={() => setMobileOpen(false)}
-                  className="inline-flex h-10 items-center justify-center rounded-lg border border-white/15 px-4 text-sm font-medium text-white hover:bg-white/10"
+                  className="inline-flex h-11 items-center justify-center rounded-lg border border-white/15 px-4 text-sm font-medium text-white hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b7a5ff]"
                 >
-                  Log in
+                  Sign in
                 </Link>
                 <Link
                   href="/signup"
                   onClick={() => setMobileOpen(false)}
-                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-[#6d4aff] px-4 text-sm font-medium text-white hover:bg-[#5b3be0]"
+                  className="inline-flex h-11 items-center justify-center gap-1.5 rounded-lg bg-[#6d4aff] px-4 text-sm font-medium text-white hover:bg-[#5b3be0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b7a5ff]"
                 >
                   Get started
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />

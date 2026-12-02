@@ -2,6 +2,8 @@ FROM node:24-slim
 
 WORKDIR /app
 
+ENV COREPACK_HOME=/app/.corepack
+
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates libcap2-bin openssl \
   && setcap 'cap_net_bind_service=+ep' "$(command -v node)" \
@@ -25,4 +27,4 @@ EXPOSE 80
 
 USER node
 
-CMD ["pnpm", "--filter", "@flowpilot/api", "run", "start"]
+CMD ["node", "--enable-source-maps", "apps/api/dist/src/server.js"]

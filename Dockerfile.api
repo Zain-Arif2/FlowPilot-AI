@@ -27,4 +27,6 @@ EXPOSE 80
 
 USER node
 
-CMD ["node", "--enable-source-maps", "apps/api/dist/src/server.js"]
+WORKDIR /app/apps/api
+
+CMD ["node", "--enable-source-maps", "--import", "tsx", "src/server.ts"]

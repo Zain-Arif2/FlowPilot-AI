@@ -103,21 +103,26 @@ export function WorkspacePanel({
     const requestedView = new URLSearchParams(window.location.hash.slice(1)).get(
       "view",
     );
+    const hiddenLegacyViews: readonly string[] = [
+      "overview",
+      "builder",
+      "documents",
+      "workflow-history",
+    ];
     const knownViews: readonly string[] = [
       "home",
       "support-history",
       "team",
       "advanced",
-      "overview",
-      "builder",
-      "documents",
-      "workflow-history",
       "approvals",
       "settings",
       "reviews",
     ];
     if (requestedView && knownViews.includes(requestedView)) {
       setActiveView(requestedView as AppView);
+    } else if (requestedView && hiddenLegacyViews.includes(requestedView)) {
+      setActiveView("home");
+      router.replace("/dashboard#view=home");
     }
     const invite = new URLSearchParams(window.location.hash.slice(1)).get("invite");
     if (invite && invite.length >= 40 && invite.length <= 128) {

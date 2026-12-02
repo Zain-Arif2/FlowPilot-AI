@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  CheckSquare,
-  FileText,
-  LayoutDashboard,
-  Settings,
-  Workflow,
-  type LucideIcon,
-} from "lucide-react";
+import { CheckSquare, Settings, type LucideIcon } from "lucide-react";
 import { Button } from "../../components/ui/button.js";
 import type { AppView } from "../../components/layout/app-shell.js";
 
@@ -17,30 +10,6 @@ const ADVANCED_VIEWS: readonly {
   readonly description: string;
   readonly icon: LucideIcon;
 }[] = [
-  {
-    id: "overview",
-    label: "Workflow overview",
-    description: "See your existing workflow activity and health.",
-    icon: LayoutDashboard,
-  },
-  {
-    id: "builder",
-    label: "Workflow Builder",
-    description: "Create and edit visual workflows.",
-    icon: Workflow,
-  },
-  {
-    id: "documents",
-    label: "Documents and reports",
-    description: "Manage workspace files and existing reports.",
-    icon: FileText,
-  },
-  {
-    id: "workflow-history",
-    label: "Workflow History",
-    description: "Inspect previous workflow runs and details.",
-    icon: Workflow,
-  },
   {
     id: "approvals",
     label: "Approval Center",
@@ -65,7 +34,7 @@ export function AdvancedView({
       <div>
         <h2 className="text-2xl font-semibold">Advanced</h2>
         <p className="mt-1 text-sm text-[#686876]">
-          Existing workflow tools are still available here.
+          Additional workspace tools and settings.
         </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">

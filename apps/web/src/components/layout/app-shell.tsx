@@ -150,7 +150,7 @@ export function AppShell({
       <div className="flex h-14 items-center justify-between border-b border-[#252330] px-4">
         <button
           type="button"
-          onClick={() => handleNavigate("overview")}
+          onClick={() => handleNavigate("home")}
           className="flex items-center text-left focus-visible:outline-none"
           aria-label="FlowPilot AI home"
         >

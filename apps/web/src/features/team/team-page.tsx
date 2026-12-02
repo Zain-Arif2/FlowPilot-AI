@@ -93,7 +93,7 @@ export function TeamPage({
         { method: "POST", body: { email, role } },
       );
       setInviteUrl(
-        `${window.location.origin}/app#invite=${encodeURIComponent(invite.token)}`,
+        `${window.location.origin}/dashboard#invite=${encodeURIComponent(invite.token)}`,
       );
       setEmail("");
       await reload();

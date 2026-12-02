@@ -42,7 +42,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   { id: "home", label: "Home", icon: LayoutDashboard },
   { id: "support-history", label: "History", icon: History },
   { id: "team", label: "Team", icon: UsersRound },
-  { id: "reviews", label: "Reviews", icon: Star },
+  { id: "reviews", label: "Restaurant Reviews", icon: Star },
   { id: "advanced", label: "Advanced", icon: Workflow },
 ];
 
@@ -87,7 +87,7 @@ export function AppShell({
       home: { label: "Home" },
       "support-history": { label: "History" },
       team: { label: "Team" },
-      reviews: { label: "Restaurant Review Analyzer" },
+      reviews: { label: "Restaurant Reviews" },
       advanced: { label: "Advanced" },
       overview: { label: "Workflow overview" },
       builder: { label: "Workflow Builder" },
@@ -145,7 +145,7 @@ export function AppShell({
   }
 
   const sidebarContent = (
-    <div className="flex h-full flex-col bg-sidebar text-[#f4f4f7]">
+    <div className="flex h-full min-h-0 flex-col bg-sidebar text-[#f4f4f7]">
       {/* Brand Header */}
       <div className="flex h-14 items-center justify-between border-b border-[#252330] px-4">
         <button
@@ -228,7 +228,7 @@ export function AppShell({
       {/* Primary Navigation */}
       <nav
         aria-label="Primary navigation"
-        className="flex-1 space-y-1 overflow-y-auto px-2.5 py-3.5"
+        className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-2.5 py-3.5"
       >
         {visibleNavItems.map((item) => {
           const Icon = item.icon;
@@ -303,7 +303,7 @@ export function AppShell({
   return (
     <div className="flex min-h-screen w-full bg-[#f8f8fa]">
       {/* Desktop Sidebar */}
-      <aside className="hidden w-60 shrink-0 border-r border-sidebar-border lg:sticky lg:top-0 lg:block lg:h-screen">
+      <aside className="hidden w-60 shrink-0 border-r border-sidebar-border lg:sticky lg:top-0 lg:block lg:h-dvh">
         {sidebarContent}
       </aside>
 
@@ -322,7 +322,7 @@ export function AppShell({
           />
           <div
             ref={mobileMenuPanelRef}
-            className="relative z-10 h-full w-72 max-w-[85vw] shadow-2xl"
+            className="relative z-10 h-full min-h-0 w-72 max-w-[85vw] shadow-2xl"
           >
             {sidebarContent}
           </div>

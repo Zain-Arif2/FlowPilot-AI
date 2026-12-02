@@ -459,7 +459,7 @@ describe("support dashboard", () => {
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
-  it("shows an unanswerable complaint as a needs-human card without opening review", async () => {
+  it("lets a user open the report when all complaints need human review", async () => {
     const needsHumanAnalysis: SupportAnalysisDto = {
       ...completedAnalysis,
       complaintItemCount: 1,
@@ -494,7 +494,11 @@ describe("support dashboard", () => {
     ).toBeTruthy();
     expect(screen.getByText("Needs human review")).toBeTruthy();
     expect(screen.getByText("Step 2 of 3")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Review reply drafts" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Review report" }));
+
+    expect(await screen.findByText("Findings and report")).toBeTruthy();
+    expect(screen.getByText("Step 3 of 3")).toBeTruthy();
+    expect(screen.getByText("No reply drafts were produced.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 

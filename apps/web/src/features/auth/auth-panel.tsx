@@ -1,21 +1,19 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { UserSchema, type User } from "@flowpilot/shared";
 import {
   AlertCircle,
   ArrowDown,
   ArrowRight,
-  CheckCircle2,
   Eye,
   EyeOff,
-  FileCheck2,
   FileText,
   Lock,
   Mail,
+  MessageSquareText,
   ShieldCheck,
-  Sparkles,
 } from "lucide-react";
 import { apiRequest, getErrorMessage } from "../../lib/api.js";
 import { FlowPilotLogo } from "../../components/brand/flowpilot-logo.js";
@@ -49,17 +47,23 @@ export function AuthPanel({
   const [errorMessage, setErrorMessage] = useState("");
   const [touched, setTouched] = useState(false);
   const [registrationComplete, setRegistrationComplete] = useState(false);
+  const [locationHash, setLocationHash] = useState("");
+
+  useEffect(() => {
+    setLocationHash(window.location.hash);
+  }, []);
 
   const firstNameInvalid =
     touched &&
     mode === "register" &&
-    (!firstName.trim() || firstName.trim().length > 80);
+    (!firstName.trim() || firstName.trim().length > 50);
   const lastNameInvalid =
-    touched && mode === "register" && (!lastName.trim() || lastName.trim().length > 80);
+    touched && mode === "register" && (!lastName.trim() || lastName.trim().length > 50);
   const emailInvalid =
     touched && (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()));
   const passwordMissing = touched && mode === "login" && password.length === 0;
   const passwordTooShort = touched && mode === "register" && password.length < 12;
+  const passwordTooLong = touched && mode === "register" && password.length > 128;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -67,13 +71,13 @@ export function AuthPanel({
     if (
       (mode === "register" &&
         (!firstName.trim() ||
-          firstName.trim().length > 80 ||
+          firstName.trim().length > 50 ||
           !lastName.trim() ||
-          lastName.trim().length > 80)) ||
+          lastName.trim().length > 50)) ||
       !email.trim() ||
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ||
       password.length === 0 ||
-      (mode === "register" && password.length < 12)
+      (mode === "register" && (password.length < 12 || password.length > 128))
     ) {
       return;
     }
@@ -116,7 +120,6 @@ export function AuthPanel({
 
   return (
     <div className="grid min-h-screen w-full bg-white lg:grid-cols-2">
-      {/* Left Side: Brand & Product Showcase (Desktop) */}
       <aside className="relative hidden flex-col justify-between overflow-hidden bg-[#121118] bg-[radial-gradient(ellipse_at_top_left,rgba(109,74,255,0.22),transparent_60%)] p-10 text-white lg:flex xl:p-14">
         <div className="flex items-center justify-between">
           <Link href="/" aria-label="FlowPilot AI home">
@@ -127,31 +130,25 @@ export function AuthPanel({
               className="h-1.5 w-1.5 rounded-full bg-[#8c6eff] motion-safe:animate-pulse"
               aria-hidden="true"
             />
-            AI Workflow Studio
+            FlowPilot Support
           </span>
         </div>
 
         <div className="my-auto max-w-lg space-y-8 py-8">
           <div className="space-y-3">
-            <h1 className="text-3xl font-semibold tracking-tight text-white xl:text-4xl xl:leading-[1.15]">
-              Your workflows. Smarter with AI.
-            </h1>
+            <p className="text-3xl font-semibold tracking-tight text-white xl:text-4xl xl:leading-[1.15]">
+              Support replies, prepared with care.
+            </p>
             <p className="text-sm leading-relaxed text-[#b5b3c4] xl:text-base">
-              Describe your document automation task in plain English, customize the
-              generated workflow visually, and execute with human-in-the-loop approvals.
+              Bring customer complaints and your FAQ together. Review AI-prepared
+              findings and draft replies, then let a person decide what happens next.
             </p>
           </div>
 
-          {/* Compact Connected Workflow Preview */}
           <div className="rounded-2xl border border-white/10 bg-[#1a1822]/90 p-5 shadow-[0_20px_60px_rgb(0_0_0/0.4)]">
             <div className="mb-4 flex items-center justify-between text-xs">
-              <span className="font-medium text-[#d4d2e0]">
-                Document Summary Pipeline
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
-                <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                Validated
-              </span>
+              <span className="font-medium text-[#d4d2e0]">Your review flow</span>
+              <span className="text-[#b5b3c4]">Three steps</span>
             </div>
 
             <div className="flex flex-col items-center gap-2.5">
@@ -161,10 +158,10 @@ export function AuthPanel({
                 </span>
                 <div className="min-w-0">
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-[#9b99ab]">
-                    Extract document
+                    Upload
                   </p>
                   <p className="truncate text-xs font-medium text-white">
-                    PDF, DOCX, or TXT source
+                    Complaints and your FAQ
                   </p>
                 </div>
               </div>
@@ -173,14 +170,14 @@ export function AuthPanel({
 
               <div className="flex w-full items-center gap-3 rounded-xl border border-[#6d4aff]/60 bg-[#6d4aff]/12 px-3.5 py-2.5">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#6d4aff] text-white">
-                  <Sparkles className="h-4 w-4" aria-hidden="true" />
+                  <MessageSquareText className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-[#c8b9ff]">
-                    Analyze with AI
+                    Review
                   </p>
                   <p className="truncate text-xs font-medium text-white">
-                    Summary, key dates &amp; action items
+                    Findings, report, and reply drafts
                   </p>
                 </div>
               </div>
@@ -189,14 +186,14 @@ export function AuthPanel({
 
               <div className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-[#121118] px-3.5 py-2.5">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-300">
-                  <FileCheck2 className="h-4 w-4" aria-hidden="true" />
+                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-[#9b99ab]">
-                    Create report
+                    Approve
                   </p>
                   <p className="truncate text-xs font-medium text-white">
-                    Structured workspace report
+                    Your team decides; nothing is sent
                   </p>
                 </div>
               </div>
@@ -206,7 +203,7 @@ export function AuthPanel({
 
         <div className="flex items-center gap-2 text-xs text-[#9b99ab]">
           <ShieldCheck className="h-4 w-4 shrink-0 text-[#a58fff]" aria-hidden="true" />
-          <span>Private workspace isolation with HttpOnly cookie authentication.</span>
+          <span>Every reply stays a draft until a person reviews it.</span>
         </div>
       </aside>
 
@@ -236,8 +233,8 @@ export function AuthPanel({
               </h1>
               <p className="mt-1.5 text-sm text-[#5e5d6e]">
                 {mode === "login"
-                  ? "Sign in to access your private workspaces and workflows."
-                  : "Create an account to build and run AI document workflows."}
+                  ? "Sign in to review your team’s support work."
+                  : "Create an account to prepare complaint reviews with your team."}
               </p>
             </div>
 
@@ -266,7 +263,7 @@ export function AuthPanel({
                         id="auth-first-name-error"
                         className="mt-1 text-xs text-rose-600"
                       >
-                        Enter a first name up to 80 characters.
+                        Enter a first name up to 50 characters.
                       </p>
                     ) : null}
                   </div>
@@ -292,7 +289,7 @@ export function AuthPanel({
                         id="auth-last-name-error"
                         className="mt-1 text-xs text-rose-600"
                       >
-                        Enter a last name up to 80 characters.
+                        Enter a last name up to 50 characters.
                       </p>
                     ) : null}
                   </div>
@@ -354,7 +351,9 @@ export function AuthPanel({
                     value={password}
                     onChange={(event) => setPassword(event.currentTarget.value)}
                     className="pl-9 pr-10"
-                    aria-invalid={passwordMissing || passwordTooShort}
+                    aria-invalid={
+                      passwordMissing || passwordTooShort || passwordTooLong
+                    }
                     aria-describedby="auth-password-hint"
                   />
                   <button
@@ -374,10 +373,16 @@ export function AuthPanel({
                   <p
                     id="auth-password-hint"
                     className={`mt-1 text-xs ${
-                      passwordTooShort ? "text-rose-600" : "text-[#5e5d6e]"
+                      passwordTooShort || passwordTooLong
+                        ? "text-rose-600"
+                        : "text-[#5e5d6e]"
                     }`}
                   >
-                    Use at least 12 characters for a strong password.
+                    {passwordTooShort
+                      ? "Use at least 12 characters."
+                      : passwordTooLong
+                        ? "Use no more than 128 characters."
+                        : "Use 12 to 128 characters."}
                   </p>
                 ) : passwordMissing ? (
                   <p id="auth-password-hint" className="mt-1 text-xs text-rose-600">
@@ -408,7 +413,13 @@ export function AuthPanel({
                 </p>
               ) : null}
 
-              <Button type="submit" size="lg" className="w-full" disabled={busy}>
+              <Button
+                type="submit"
+                size="lg"
+                className="w-full"
+                disabled={busy}
+                aria-busy={busy}
+              >
                 {busy
                   ? mode === "login"
                     ? "Signing in..."
@@ -426,7 +437,7 @@ export function AuthPanel({
                   <span>
                     New to FlowPilot?{" "}
                     <Link
-                      href="/signup"
+                      href={`/signup${locationHash}`}
                       className="font-semibold text-[#6d4aff] hover:text-[#5b3be0]"
                     >
                       Create an account
@@ -436,7 +447,7 @@ export function AuthPanel({
                   <span>
                     Already have an account?{" "}
                     <Link
-                      href="/login"
+                      href={`/login${locationHash}`}
                       className="font-semibold text-[#6d4aff] hover:text-[#5b3be0]"
                     >
                       Sign in

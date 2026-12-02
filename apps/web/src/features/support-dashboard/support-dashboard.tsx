@@ -96,7 +96,11 @@ const PROGRESS_TASKS = [
 ] as const;
 
 function canReview(analysis: SupportAnalysisDto): boolean {
-  return analysis.status === "succeeded" && analysis.drafts.length > 0;
+  return analysis.status === "succeeded";
+}
+
+function hasReplyDrafts(analysis: SupportAnalysisDto): boolean {
+  return canReview(analysis) && analysis.drafts.length > 0;
 }
 
 function needsHumanFindings(analysis: SupportAnalysisDto) {
@@ -608,7 +612,7 @@ export function SupportDashboard({
       });
       if (matchingAnalysis) {
         setActiveAnalysis(matchingAnalysis);
-        setStep(canReview(matchingAnalysis) ? 3 : 2);
+        setStep(hasReplyDrafts(matchingAnalysis) ? 3 : 2);
         setAnalysisStartFailed(false);
         setAnalysisStartTimedOut(false);
       } else {
@@ -627,7 +631,7 @@ export function SupportDashboard({
   function openAnalysis(analysis: SupportAnalysisDto) {
     setActiveAnalysis(analysis);
     setScreen("wizard");
-    setStep(canReview(analysis) ? 3 : 2);
+    setStep(hasReplyDrafts(analysis) ? 3 : 2);
     setError("");
   }
 
@@ -904,7 +908,11 @@ export function SupportDashboard({
           <h2 className="mt-1 text-xl font-semibold">
             {visibleStep === 1 ? "Add files and describe the goal" : null}
             {visibleStep === 2 ? "Review progress" : null}
-            {visibleStep === 3 ? "Review and approve replies" : null}
+            {visibleStep === 3
+              ? activeAnalysis?.drafts.length
+                ? "Review and approve replies"
+                : "Review findings and report"
+              : null}
           </h2>
         </div>
         <Button
@@ -1220,7 +1228,9 @@ export function SupportDashboard({
             ) : null}
             {canReview(activeAnalysis) ? (
               <Button size="lg" onClick={() => setStep(3)}>
-                Review reply drafts
+                {activeAnalysis.drafts.length > 0
+                  ? "Review reply drafts"
+                  : "Review report"}
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Button>
             ) : null}

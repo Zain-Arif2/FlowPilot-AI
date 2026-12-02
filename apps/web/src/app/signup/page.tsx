@@ -15,7 +15,7 @@ export default function SignupPage() {
     let active = true;
     apiRequest("/auth/me", UserSchema)
       .then(() => {
-        if (active) router.replace("/app");
+        if (active) router.replace(`/dashboard${window.location.hash}`);
       })
       .catch(() => {
         if (active) setChecking(false);
@@ -43,8 +43,10 @@ export default function SignupPage() {
     <AuthPanel
       initialMode="register"
       routeLinks
-      onAuthenticated={() => router.replace("/app")}
-      onRegistered={() => router.replace("/login?registered=1")}
+      onAuthenticated={() => router.replace(`/dashboard${window.location.hash}`)}
+      onRegistered={() =>
+        router.replace(`/login?registered=1${window.location.hash}`)
+      }
     />
   );
 }

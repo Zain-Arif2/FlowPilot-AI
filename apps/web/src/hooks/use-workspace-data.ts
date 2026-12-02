@@ -92,6 +92,12 @@ export function useWorkspaceResources(
 
       const request = (async () => {
         if (!workspaceId) {
+          if (
+            loadedWorkspaceIdRef.current === undefined &&
+            loadedResources.workspaceId === undefined
+          ) {
+            return;
+          }
           setDocuments([]);
           setWorkflows([]);
           setReports([]);

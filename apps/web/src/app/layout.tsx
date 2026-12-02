@@ -4,17 +4,17 @@ import "./globals.css";
 import { Providers } from "../components/providers.js";
 
 export const metadata: Metadata = {
-  title: "FlowPilot AI — Intelligent Workflow Automation",
+  title: "FlowPilot AI — Support replies, with your team in control",
   description:
-    "Turn ideas into automated document workflows with AI. Generate, customize visually, and execute with human-in-the-loop approvals.",
+    "Upload customer complaints and your FAQ. AI prepares reply drafts and a report for your team to review. Nothing is sent automatically.",
   robots: {
     index: true,
     follow: true,
   },
   openGraph: {
-    title: "FlowPilot AI — Intelligent Workflow Automation",
+    title: "FlowPilot AI — Support replies, with your team in control",
     description:
-      "Describe a task in natural language, generate validated workflows with AI, and execute them with human approvals.",
+      "AI prepares complaint reply drafts and a report using your FAQ. Your team reviews and approves; nothing is sent automatically.",
     type: "website",
   },
 };

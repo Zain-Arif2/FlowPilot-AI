@@ -1,5 +1,5 @@
-import { AppEntry } from "../../features/app/app-entry.js";
+import { redirect } from "next/navigation";
 
-export default function AppPage() {
-  return <AppEntry />;
+export default function LegacyAppRoute() {
+  redirect("/dashboard");
 }

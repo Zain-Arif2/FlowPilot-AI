@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --env-file=../../.env --import tsx --watch src/main.ts",
+    "dev": "node --env-file=../../.env --import tsx --watch-path=src --watch-path=../../packages/shared/src --watch-path=../../packages/db/src src/main.ts",
     "build": "tsc --noEmit false --outDir dist",
     "start": "node --import tsx --enable-source-maps src/main.ts",
     "typecheck": "tsc --noEmit"

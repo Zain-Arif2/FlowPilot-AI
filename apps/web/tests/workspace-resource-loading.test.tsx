@@ -14,6 +14,24 @@ afterEach(() => {
 });
 
 describe("workspace resource loading", () => {
+  it("does not repeatedly reset state before a workspace is selected", async () => {
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    try {
+      renderHook(() => useWorkspaceResources(undefined, []), {
+        wrapper: StrictMode,
+      });
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(
+        consoleError.mock.calls.flat().join(" "),
+      ).not.toContain("Maximum update depth exceeded");
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
   it("loads only requested resources and fetches newly requested data on navigation", async () => {
     const fetchMock = vi.fn(
       async (_input: RequestInfo | URL) =>

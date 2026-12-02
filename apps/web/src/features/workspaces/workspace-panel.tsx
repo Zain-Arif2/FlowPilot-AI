@@ -35,7 +35,7 @@ import { ExecutionsView } from "../executions/executions-view.js";
 import { SettingsView } from "../settings/settings-view.js";
 import { WorkflowBuilderView } from "../workflow-builder/workflow-builder-view.js";
 import { SupportDashboard } from "../support-dashboard/support-dashboard.js";
-import { AdvancedView } from "../support-dashboard/advanced.js";
+import { WorkspaceOverview } from "../support-dashboard/advanced.js";
 import { TeamPage } from "../team/team-page.js";
 import { RestaurantReviewAnalyzer } from "../restaurant-reviews/restaurant-review-analyzer.js";
 
@@ -128,7 +128,7 @@ export function WorkspacePanel({
     if (invite && invite.length >= 40 && invite.length <= 128) {
       setInviteToken(invite);
       setActiveView("team");
-      window.history.replaceState({}, "", "/app");
+      window.history.replaceState({}, "", "/dashboard");
     }
     const request =
       workspaceListRequest.current ??
@@ -224,7 +224,7 @@ export function WorkspacePanel({
             setBuilderProposal(null);
           }
           setActiveView(view);
-          router.push(view === "reviews" ? "/reviews" : `/app#view=${view}`);
+          router.push(view === "reviews" ? "/reviews" : `/dashboard#view=${view}`);
         }}
         onSelectWorkspace={(workspaceId) => {
           setSelectedId(workspaceId);
@@ -232,7 +232,7 @@ export function WorkspacePanel({
           setBuilderWorkflowId(null);
           setBuilderProposal(null);
           setSelectedExecutionId(null);
-          router.push("/app");
+          router.push("/dashboard");
         }}
         onOpenCreateWorkspace={() => setCreateDialogOpen(true)}
         onLogout={() => void handleLogout()}

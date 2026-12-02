@@ -9,6 +9,11 @@ import { TeamPage } from "../src/features/team/team-page.js";
 import type { User } from "@flowpilot/shared";
 import { WorkspacePanel } from "../src/features/workspaces/workspace-panel.js";
 
+const { push } = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push }),
+}));
+
 const workspaceId = "00000000-0000-4000-8000-000000000011";
 const workspace: Workspace = {
   id: workspaceId,
@@ -43,6 +48,7 @@ function jsonResponse(body: unknown): Response {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  push.mockReset();
   window.history.replaceState({}, "", "/");
 });
 
@@ -114,14 +120,14 @@ describe("team workspace UI", () => {
     await waitFor(() => {
       expect(linkInput).toHaveProperty(
         "value",
-        `${window.location.origin}/app#invite=${rawToken}`,
+        `${window.location.origin}/dashboard#invite=${rawToken}`,
       );
     });
     fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
 
     await waitFor(() => {
       expect(writeText).toHaveBeenCalledWith(
-        `${window.location.origin}/app#invite=${rawToken}`,
+        `${window.location.origin}/dashboard#invite=${rawToken}`,
       );
     });
     expect(await screen.findByText("Invite link copied")).toBeTruthy();
@@ -254,7 +260,7 @@ describe("team workspace UI", () => {
         workspaces={[workspace, otherWorkspace]}
         selectedWorkspace={workspace}
         loadingWorkspaces={false}
-        activeView="home"
+        activeView="reviews"
         pendingApprovalsCount={0}
         onSelectView={onSelectView}
         onSelectWorkspace={onSelectWorkspace}
@@ -265,18 +271,28 @@ describe("team workspace UI", () => {
       </AppShell>,
     );
 
+    fireEvent.click(
+      screen.getByRole("button", { name: "Restaurant Reviews" }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Team" }));
     fireEvent.change(screen.getByRole("combobox", { name: "Select workspace" }), {
       target: { value: otherWorkspace.id },
     });
 
     expect(onSelectView).toHaveBeenCalledWith("team");
+    expect(onSelectView).toHaveBeenCalledWith("reviews");
     expect(onSelectWorkspace).toHaveBeenCalledWith(otherWorkspace.id);
+    expect(
+      screen.getByRole("heading", { name: "Restaurant Reviews" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("navigation", { name: "Primary navigation" }).className,
+    ).toContain("min-h-0");
   });
 
   it("reads invite tokens from the URL fragment and removes them from browser history", async () => {
     const token = "T".repeat(43);
-    window.history.replaceState({}, "", `/app#invite=${token}`);
+    window.history.replaceState({}, "", `/dashboard#invite=${token}`);
     let workspaceListReads = 0;
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);

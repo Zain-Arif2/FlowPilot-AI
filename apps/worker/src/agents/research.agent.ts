@@ -216,7 +216,7 @@ function policyChoicesForComplaint(
     return (
       (matchesDelivery && /\bdelivery\b/.test(policy) && !/\brefund/.test(policy)) ||
       (matchesBrokenItem && /\brefund/.test(policy)) ||
-      (matchesOrderChange && /\border\b/.test(policy) && /\bchange/.test(policy))
+      (matchesOrderChange && /\border\b/.test(policy) && /\bchang\w*\b/.test(policy))
     );
   });
 }
@@ -277,7 +277,11 @@ function normalizeSelection(
       policyChoiceIds.has(choice.id),
     );
     const supportingChoices =
-      relevantSelections.length > 0 ? relevantSelections : policyChoices;
+      relevantSelections.length > 0
+        ? relevantSelections
+        : policyChoices.length > 0
+          ? policyChoices
+          : selectedChoices;
     const evidenceSourceIds = [
       ...new Set(supportingChoices.map((choice) => choice.sourceId)),
     ];
@@ -288,8 +292,9 @@ function normalizeSelection(
     const supportingExcerpts = supportingChoices.map((choice) => choice.excerpt);
     const modelReplyIsSafe =
       finding.replyContent !== null &&
-      relevantSelections.length > 0 &&
-      relevantSelections.length === selectedChoices.length &&
+      supportingChoices.length > 0 &&
+      (policyChoices.length === 0 ||
+        relevantSelections.length === selectedChoices.length) &&
       finding.unsupportedClaims.length === 0 &&
       !hasInternalSupportNote(finding.replyContent) &&
       !hasUnsupportedPolicyAssertion(finding.replyContent, supportingExcerpts) &&
@@ -302,15 +307,17 @@ function normalizeSelection(
             ?.toLocaleLowerCase()
             .includes(other.customerName.toLocaleLowerCase()),
       );
+    const usesFaqFallback = !modelReplyIsSafe && policyChoices.length > 0;
     const replyContent = modelReplyIsSafe
       ? finding.replyContent
-      : policyChoices.length > 0
+      : usesFaqFallback
         ? `Thanks for contacting us. Our FAQ states: ${policyChoices.map((choice) => choice.excerpt).join(" ")}`
         : null;
+    const unsupportedClaims = usesFaqFallback ? [] : finding.unsupportedClaims;
     const unsafeContent =
       replyContent === null ||
       hasInternalSupportNote(replyContent) ||
-      finding.unsupportedClaims.length > 0 ||
+      unsupportedClaims.length > 0 ||
       hasUnsupportedPolicyAssertion(replyContent, supportingExcerpts) ||
       items.some(
         (other) =>
@@ -321,13 +328,12 @@ function normalizeSelection(
             ?.toLocaleLowerCase()
             .includes(other.customerName.toLocaleLowerCase()),
       );
-    const needsHuman = evidenceSourceIds.length === 0 || unsafeContent;
+    const needsHuman =
+      evidenceSourceIds.length === 0 || unsafeContent || policyChoices.length === 0;
     complaintsById.set(item.id, {
-      claim: unsafeContent
+      claim: unsafeContent || policyChoices.length === 0
         ? "A safe reply could not be verified against the FAQ."
-        : policyChoices.length > 0
-          ? "The FAQ contains relevant policy information."
-          : finding.claim,
+        : "The FAQ contains relevant policy information.",
       sourceId: item.sourceId,
       excerpt: item.excerpt,
       complaintItemId: item.id,
@@ -336,13 +342,14 @@ function normalizeSelection(
     });
     if (needsHuman) {
       needsHumanItemIds.add(item.id);
-    } else if (replyContent !== null) {
+    }
+    if (!unsafeContent && replyContent !== null && evidenceSourceIds.length > 0) {
       draftsById.set(item.id, {
         complaintSourceId: item.sourceId,
         complaintItemId: item.id,
         content: replyContent,
         evidenceSourceIds,
-        unsupportedClaims: finding.unsupportedClaims,
+        unsupportedClaims,
       });
     }
     if (supportingChoices.length > 0) {
@@ -359,6 +366,54 @@ function normalizeSelection(
 
   for (const item of items) {
     if (complaintsById.has(item.id)) continue;
+    const policyChoices = policyChoicesForComplaint(item.excerpt, evidence);
+    if (policyChoices.length > 0) {
+      const evidenceSourceIds = [
+        ...new Set(policyChoices.map((choice) => choice.sourceId)),
+      ];
+      const supportingExcerpts = policyChoices.map((choice) => choice.excerpt);
+      const content = `Thanks for contacting us. Our FAQ states: ${supportingExcerpts.join(" ")}`;
+      const unsafeContent =
+        hasInternalSupportNote(content) ||
+        hasUnsupportedPolicyAssertion(content, supportingExcerpts) ||
+        items.some(
+          (other) =>
+            other.id !== item.id &&
+            other.customerName !== null &&
+            !/^(?:name|customer(?:\s+\d+)?)$/i.test(other.customerName) &&
+            content.toLocaleLowerCase().includes(other.customerName.toLocaleLowerCase()),
+        );
+      complaintsById.set(item.id, {
+        claim: unsafeContent
+          ? "A safe reply could not be verified against the FAQ."
+          : "The FAQ contains relevant policy information.",
+        sourceId: item.sourceId,
+        excerpt: item.excerpt,
+        complaintItemId: item.id,
+        needsHuman: unsafeContent,
+        evidenceSourceIds,
+      });
+      if (unsafeContent) {
+        needsHumanItemIds.add(item.id);
+      } else {
+        draftsById.set(item.id, {
+          complaintSourceId: item.sourceId,
+          complaintItemId: item.id,
+          content,
+          evidenceSourceIds,
+          unsupportedClaims: [],
+        });
+      }
+      findings.push(
+        ...policyChoices.map((choice) => ({
+          claim: "Relevant FAQ policy.",
+          sourceId: choice.sourceId,
+          excerpt: choice.excerpt,
+          complaintItemId: item.id,
+        })),
+      );
+      continue;
+    }
     complaintsById.set(item.id, {
       claim: "The FAQ does not answer this complaint.",
       sourceId: item.sourceId,

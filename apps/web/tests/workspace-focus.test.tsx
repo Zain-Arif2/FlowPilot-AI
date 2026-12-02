@@ -7,6 +7,11 @@ import type { User } from "@flowpilot/shared";
 import { ToastProvider } from "../src/components/ui/toast.js";
 import { WorkspacePanel } from "../src/features/workspaces/workspace-panel.js";
 
+const { push } = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push }),
+}));
+
 const user: User = {
   id: "00000000-0000-4000-8000-000000000001",
   email: "jamie@example.com",
@@ -17,6 +22,7 @@ const user: User = {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  push.mockReset();
 });
 
 describe("workspace creation dialog focus", () => {

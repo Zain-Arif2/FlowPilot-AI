@@ -8,7 +8,6 @@ import {
   createSupportAnalysisRepository,
 } from "@flowpilot/db/repositories";
 import {
-  assertFreeOpenRouterModel,
   assertOpenRouterPrivacySettings,
   createOpenRouterAdapter,
   parseOpenRouterAllowNonZdr,
@@ -85,7 +84,6 @@ export async function startWorkerFoundation(): Promise<void> {
     throw new Error("OPENROUTER_TIMEOUT_MS must be an integer from 1000 to 120000.");
   }
   const openRouterModel = required("OPENROUTER_MODEL");
-  assertFreeOpenRouterModel(openRouterModel);
   const allowNonZdr = parseOpenRouterAllowNonZdr(process.env.OPENROUTER_ALLOW_NON_ZDR);
   const allowDataCollectionFallback = parseOpenRouterAllowNonZdr(
     process.env.OPENROUTER_ALLOW_DATA_COLLECTION,

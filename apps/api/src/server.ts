@@ -4,7 +4,6 @@ import {
   parseRedisUrl,
   waitForRedisReadyAndPing,
 } from "@flowpilot/shared/redis";
-import { assertFreeOpenRouterModel } from "@flowpilot/shared/ai/openrouter";
 import { createOpenRouterQuota } from "@flowpilot/shared/ai/quota";
 import { createApp } from "./app.js";
 import { readConfig } from "./config.js";
@@ -45,7 +44,6 @@ import {
 } from "./middleware/rate-limit.js";
 
 const config = readConfig();
-assertFreeOpenRouterModel(config.OPENROUTER_MODEL);
 const redisTarget = parseRedisUrl(config.REDIS_URL);
 const rateLimitRedis = new Redis(
   config.REDIS_URL,

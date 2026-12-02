@@ -1,16 +1,14 @@
 import { createHash } from "node:crypto";
 import { OpenRouterError } from "./openrouter.js";
 import { AGENT_LIMITS } from "../schemas/agents.js";
+import { AiUsageTodaySchema, type AiUsageToday } from "../schemas/ai-usage.js";
 
 export const OPENROUTER_CALL_LIMITS = {
   perMinute: 20,
   perUtcDay: 50,
 } as const;
 
-export type OpenRouterQuotaLimitScope =
-  | "perMinute"
-  | "perUtcDay"
-  | "perExecution";
+export type OpenRouterQuotaLimitScope = "perMinute" | "perUtcDay" | "perExecution";
 
 export class OpenRouterQuotaLimitError extends OpenRouterError {
   constructor(readonly limitScope: OpenRouterQuotaLimitScope) {
@@ -47,6 +45,7 @@ export interface QuotaRedisClient {
     numberOfKeys: number,
     ...keysAndArguments: string[]
   ): Promise<unknown>;
+  get(key: string): Promise<string | null>;
 }
 
 export interface OpenRouterQuotaOptions {
@@ -90,6 +89,30 @@ export function createOpenRouterQuota(
   }
 
   return {
+    async getToday(): Promise<AiUsageToday> {
+      const current = now();
+      const dayKey = current.toISOString().slice(0, 10);
+      const counter = await redis.get(
+        `flowpilot:openrouter:${providerKeyId}:day:${dayKey}`,
+      );
+      const callsUsed = counter === null ? 0 : Number(counter);
+      if (!Number.isSafeInteger(callsUsed) || callsUsed < 0) {
+        throw new Error("OPENROUTER_QUOTA_COUNTER_INVALID");
+      }
+      const resetsAt = new Date(
+        Date.UTC(
+          current.getUTCFullYear(),
+          current.getUTCMonth(),
+          current.getUTCDate() + 1,
+        ),
+      );
+      return AiUsageTodaySchema.parse({
+        callsUsed,
+        callsRemaining: Math.max(0, OPENROUTER_CALL_LIMITS.perUtcDay - callsUsed),
+        dailyLimit: OPENROUTER_CALL_LIMITS.perUtcDay,
+        resetsAt: resetsAt.toISOString(),
+      });
+    },
     async reserve(executionId: string): Promise<void> {
       const current = now();
       const minuteKey = Math.floor(current.getTime() / 60_000);

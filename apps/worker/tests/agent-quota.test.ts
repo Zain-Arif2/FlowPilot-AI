@@ -25,6 +25,11 @@ function createRedisCounter() {
       for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + 1);
       return 1;
     },
+    async get(key) {
+      keysSeen.push(key);
+      const count = counts.get(key);
+      return count === undefined ? null : String(count);
+    },
   };
   return { client, keysSeen };
 }
@@ -70,6 +75,23 @@ describe("shared OpenRouter quota", () => {
     });
     expect(OPENROUTER_CALL_LIMITS).toEqual({ perMinute: 20, perUtcDay: 50 });
     expect(keysSeen.every((key) => !key.includes("test-provider-key"))).toBe(true);
+  });
+
+  it("reads today's shared counter and reports the next UTC midnight", async () => {
+    const { client } = createRedisCounter();
+    const quota = createOpenRouterQuota(client, "test-provider-key", {
+      now: () => new Date("2026-03-08T23:59:30.000Z"),
+    });
+
+    await quota.reserve("first-execution");
+    await quota.reserve("second-execution");
+
+    await expect(quota.getToday()).resolves.toEqual({
+      callsUsed: 2,
+      callsRemaining: 48,
+      dailyLimit: 50,
+      resetsAt: "2026-03-09T00:00:00.000Z",
+    });
   });
 
   it("stops immediately on HTTP 429 after reserving one outbound request", async () => {

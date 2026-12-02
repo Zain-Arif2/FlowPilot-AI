@@ -144,6 +144,7 @@ const services = {
   restaurantReviews: createRestaurantReviewService(openRouterClient, (requestId) =>
     openRouterQuota.reserve(requestId),
   ),
+  aiUsage: openRouterQuota,
   rateLimiter: createRateLimitMiddleware(createRedisRateLimitStore(rateLimitRedis)),
   async checkReadiness() {
     await prisma.$queryRaw`SELECT 1`;

@@ -1,4 +1,5 @@
 import type {
+  AiUsageToday,
   ApprovalDetailDto,
   ApprovalDto,
   ApprovalDecisionRequest,
@@ -30,6 +31,10 @@ import type {
   WorkspaceMemberRole,
   CreateWorkspaceInviteRequest,
 } from "@flowpilot/shared";
+
+export interface WorkspaceAiUsageService {
+  getToday(): Promise<AiUsageToday>;
+}
 
 export interface IssuedAuthTokens {
   readonly user: User;

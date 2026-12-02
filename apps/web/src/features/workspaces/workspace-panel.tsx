@@ -351,7 +351,13 @@ export function WorkspacePanel({
             )}
 
             {activeView === "advanced" && (
-              <AdvancedView onNavigate={setActiveView} />
+              <WorkspaceOverview
+                workspace={selectedWorkspace}
+                onNavigate={(view) => {
+                  setActiveView(view);
+                  router.push(`/dashboard#view=${view}`);
+                }}
+              />
             )}
 
             {activeView === "overview" && (

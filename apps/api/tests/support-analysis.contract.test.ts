@@ -105,6 +105,14 @@ function createTestApp(role: WorkspaceMemberRole = "admin") {
       }),
     ),
   };
+  const aiUsage = {
+    getToday: vi.fn(async () => ({
+      callsUsed: 7,
+      callsRemaining: 43,
+      dailyLimit: 50,
+      resetsAt: "2026-01-02T00:00:00.000Z",
+    })),
+  };
   const app = createApp(config, {
     auth: {
       async register() {
@@ -144,15 +152,51 @@ function createTestApp(role: WorkspaceMemberRole = "admin") {
       updateReply: replies.update,
       decideReply: replies.decide,
     },
+    aiUsage,
   });
   const auth = {
     Cookie: "__Host-flowpilot_access=owner-session",
     Origin: config.APP_ORIGIN,
   };
-  return { app, analysis, analyses, auth, replies };
+  return { app, analysis, analyses, auth, replies, aiUsage };
 }
 
 describe("support analysis API contracts", () => {
+  it("returns daily AI usage to workspace admins and members only", async () => {
+    for (const role of ["admin", "member"] as const) {
+      const { app, auth, aiUsage } = createTestApp(role);
+      const response = await request(app)
+        .get(`/api/v1/workspaces/${workspaceId}/usage/ai`)
+        .set(auth);
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({
+        callsUsed: 7,
+        callsRemaining: 43,
+        dailyLimit: 50,
+        resetsAt: "2026-01-02T00:00:00.000Z",
+      });
+      expect(JSON.stringify(response.body)).not.toMatch(/api.?key|providerKeyId/i);
+      expect(aiUsage.getToday).toHaveBeenCalledOnce();
+    }
+  });
+
+  it("denies reviewers and non-members from reading AI usage", async () => {
+    const reviewer = createTestApp("reviewer");
+    const reviewerResponse = await request(reviewer.app)
+      .get(`/api/v1/workspaces/${workspaceId}/usage/ai`)
+      .set(reviewer.auth);
+    expect(reviewerResponse.status).toBe(403);
+    expect(reviewer.aiUsage.getToday).not.toHaveBeenCalled();
+
+    const nonMember = createTestApp("admin");
+    const nonMemberResponse = await request(nonMember.app)
+      .get("/api/v1/workspaces/00000000-0000-4000-8000-000000000099/usage/ai")
+      .set(nonMember.auth);
+    expect(nonMemberResponse.status).toBe(404);
+    expect(nonMember.aiUsage.getToday).not.toHaveBeenCalled();
+  });
+
   it("creates and reads a workspace analysis with a validated report/draft shape", async () => {
     const { app, analyses, auth } = createTestApp();
     const created = await request(app)

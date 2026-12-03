@@ -117,7 +117,6 @@ export function readConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
     model: parsed.data.OPENROUTER_MODEL,
     allowNonZdr: parsed.data.OPENROUTER_ALLOW_NON_ZDR,
     allowDataCollectionFallback: parsed.data.OPENROUTER_ALLOW_DATA_COLLECTION,
-    nodeEnv: environment.NODE_ENV,
   });
   const port = environment.PORT
     ? z.coerce.number().int().min(1).max(65_535).parse(environment.PORT)

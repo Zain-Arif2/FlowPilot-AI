@@ -92,7 +92,7 @@ apiLogger.info(
 if (config.OPENROUTER_ALLOW_DATA_COLLECTION ?? false) {
   apiLogger.warn(
     { model: config.OPENROUTER_MODEL },
-    "Development-only OpenRouter data collection fallback is enabled",
+    "OpenRouter data collection fallback is enabled",
   );
 }
 const openRouterClient = createOpenRouterAdapter({
@@ -104,7 +104,7 @@ const openRouterClient = createOpenRouterAdapter({
   onDataCollectionFallback: () =>
     apiLogger.warn(
       { model: config.OPENROUTER_MODEL, dataCollection: "allow" },
-      "Development-only OpenRouter data collection fallback used",
+      "OpenRouter data collection fallback used",
     ),
 });
 const workflowProposalService = createWorkflowProposalService(

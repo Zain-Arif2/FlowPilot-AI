@@ -94,7 +94,6 @@ export async function startWorkerFoundation(): Promise<void> {
     model: openRouterModel,
     allowNonZdr,
     allowDataCollectionFallback,
-    nodeEnv: process.env.NODE_ENV,
   });
   workerLogger.info(
     { allowNonZdr, allowDataCollectionFallback },
@@ -152,7 +151,7 @@ export async function startWorkerFoundation(): Promise<void> {
   if (allowDataCollectionFallback) {
     workerLogger.warn(
       { model: openRouterModel },
-      "Development-only OpenRouter data collection fallback is enabled",
+      "OpenRouter data collection fallback is enabled",
     );
   }
   const workflowAiQuota = createOpenRouterQuota(runtime.connection, openRouterApiKey);
@@ -166,13 +165,12 @@ export async function startWorkerFoundation(): Promise<void> {
       apiKey: openRouterApiKey,
       model: openRouterModel,
       timeoutMs: openRouterTimeoutMs,
-      nodeEnv: process.env.NODE_ENV,
       allowNonZdr,
       allowDataCollectionFallback,
       onDataCollectionFallback: () =>
         workerLogger.warn(
           { model: openRouterModel, dataCollection: "allow" },
-          "Development-only OpenRouter data collection fallback used",
+          "OpenRouter data collection fallback used",
         ),
     }),
     beforeAiRequest: (executionId) => workflowAiQuota.reserve(executionId),
@@ -181,13 +179,12 @@ export async function startWorkerFoundation(): Promise<void> {
     apiKey: openRouterApiKey,
     model: openRouterModel,
     timeoutMs: agentOpenRouterTimeoutMs,
-    nodeEnv: process.env.NODE_ENV,
     allowNonZdr,
     allowDataCollectionFallback,
     onDataCollectionFallback: () =>
       workerLogger.warn(
         { model: openRouterModel, dataCollection: "allow" },
-        "Development-only OpenRouter data collection fallback used",
+        "OpenRouter data collection fallback used",
       ),
   });
   const agentRepository = createAgentRepository(prisma);

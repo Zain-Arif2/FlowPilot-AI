@@ -17,7 +17,6 @@ import {
 } from "lucide-react";
 import { cn, getUserDisplayName } from "../../lib/utils.js";
 import { FlowPilotLogo } from "../brand/flowpilot-logo.js";
-import { Skeleton } from "../ui/skeleton.js";
 
 export type AppView =
   | "home"
@@ -186,7 +185,12 @@ export function AppShell({
         </div>
 
         {loadingWorkspaces ? (
-          <Skeleton className="h-9 w-full bg-[#24222e]" />
+          <div
+            aria-live="polite"
+            className="flex h-9 items-center rounded-lg px-3 text-xs text-[#8a889a]"
+          >
+            Loading workspace...
+          </div>
         ) : workspaces.length > 0 ? (
           <div className="relative">
             <select

@@ -50,8 +50,22 @@ const RESOURCES_BY_VIEW: Record<AppView, readonly WorkspaceResourceKey[]> = {
   documents: ["documents", "reports", "approvals"],
   "workflow-history": ["workflows", "executions", "approvals"],
   approvals: ["approvals", "reports"],
-  settings: ["approvals"],
+  settings: [],
 };
+
+const URL_VIEWS: readonly AppView[] = [
+  "home",
+  "support-history",
+  "team",
+  "advanced",
+  "approvals",
+  "settings",
+  "reviews",
+];
+
+function isUrlView(view: string | null): view is AppView {
+  return URL_VIEWS.some((candidate) => candidate === view);
+}
 
 export function WorkspacePanel({
   user,
@@ -70,7 +84,13 @@ export function WorkspacePanel({
   const [inviteToken, setInviteToken] = useState<string | null>(null);
   const workspaceListRequest = useRef<Promise<Workspace[]> | null>(null);
 
-  const [activeView, setActiveView] = useState<AppView>(initialView);
+  const [activeView, setActiveView] = useState<AppView>(() => {
+    if (typeof window === "undefined") return initialView;
+    const requestedView = new URLSearchParams(
+      window.location.hash.slice(1),
+    ).get("view");
+    return isUrlView(requestedView) ? requestedView : initialView;
+  });
   const [builderWorkflowId, setBuilderWorkflowId] = useState<string | null>(
     null,
   );
@@ -109,17 +129,8 @@ export function WorkspacePanel({
       "documents",
       "workflow-history",
     ];
-    const knownViews: readonly string[] = [
-      "home",
-      "support-history",
-      "team",
-      "advanced",
-      "approvals",
-      "settings",
-      "reviews",
-    ];
-    if (requestedView && knownViews.includes(requestedView)) {
-      setActiveView(requestedView as AppView);
+    if (isUrlView(requestedView)) {
+      setActiveView(requestedView);
     } else if (requestedView && hiddenLegacyViews.includes(requestedView)) {
       setActiveView("home");
       router.replace("/dashboard#view=home");
@@ -224,7 +235,7 @@ export function WorkspacePanel({
             setBuilderProposal(null);
           }
           setActiveView(view);
-          router.push(view === "reviews" ? "/reviews" : `/dashboard#view=${view}`);
+          router.push(`/dashboard#view=${view}`);
         }}
         onSelectWorkspace={(workspaceId) => {
           setSelectedId(workspaceId);

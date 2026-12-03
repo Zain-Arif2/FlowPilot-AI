@@ -123,7 +123,7 @@ describe("shared OpenRouter quota", () => {
     expect(beforeRequest).toHaveBeenCalledTimes(1);
   });
 
-  it("remembers a local deny-policy 404 and sends allow on later requests", async () => {
+  it("remembers a deny-policy 404 and sends allow on later requests", async () => {
     const providerSettings: Array<Record<string, unknown>> = [];
     const attempts: Array<{
       readonly httpStatus: number | null;
@@ -142,7 +142,6 @@ describe("shared OpenRouter quota", () => {
         apiKey: "test-key",
         model: "test/model:free",
         timeoutMs: 1_000,
-        nodeEnv: "development",
         allowNonZdr: true,
         allowDataCollectionFallback: true,
         onRequestAttempt: (attempt) => attempts.push(attempt),
@@ -197,14 +196,13 @@ describe("shared OpenRouter quota", () => {
     expect(attempts.every((attempt) => attempt.durationMs >= 0)).toBe(true);
   });
 
-  it("does not use a privacy fallback when it is disabled or production is configured", async () => {
+  it("does not use a privacy fallback when it is disabled", async () => {
     const settings: Array<Record<string, unknown>> = [];
     const adapter = createOpenRouterAdapter(
       {
         apiKey: "test-key",
         model: "test/model:free",
         timeoutMs: 1_000,
-        nodeEnv: "development",
       },
       async (_url, init) => {
         const body = JSON.parse(String(init?.body)) as {
@@ -236,16 +234,6 @@ describe("shared OpenRouter quota", () => {
       require_parameters: true,
     });
 
-    expect(() =>
-      createOpenRouterAdapter({
-        apiKey: "test-key",
-        model: "test/model:free",
-        timeoutMs: 1_000,
-        nodeEnv: "production",
-        allowNonZdr: true,
-        allowDataCollectionFallback: true,
-      }),
-    ).toThrow(/production/i);
   });
 
   it("records per-request timeout duration and safe failure reason", async () => {

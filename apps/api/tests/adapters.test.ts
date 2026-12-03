@@ -51,7 +51,7 @@ describe("adapter boundaries", () => {
     }
   });
 
-  it("keeps OpenRouter privacy exceptions opt-in and development-only", () => {
+  it("keeps OpenRouter privacy exceptions opt-in and limited to free models", () => {
     expect(() => assertFreeOpenRouterModel("provider/model:free")).not.toThrow();
     expect(() => assertFreeOpenRouterModel("provider/paid-model")).toThrow(
       /must select a free model/,
@@ -66,14 +66,12 @@ describe("adapter boundaries", () => {
       assertOpenRouterPrivacySettings({
         model: "provider/model:free",
         allowNonZdr: true,
-        nodeEnv: "production",
       }),
-    ).toThrow(/development-only/);
+    ).not.toThrow();
     expect(() =>
       assertOpenRouterPrivacySettings({
         model: "provider/paid-model",
         allowNonZdr: true,
-        nodeEnv: "development",
       }),
     ).toThrow(/:free model/);
     expect(() =>
@@ -81,7 +79,6 @@ describe("adapter boundaries", () => {
         model: "provider/model:free",
         allowNonZdr: false,
         allowDataCollectionFallback: true,
-        nodeEnv: "development",
       }),
     ).toThrow(/OPENROUTER_ALLOW_NON_ZDR=true/);
   });
@@ -91,13 +88,14 @@ describe("adapter boundaries", () => {
     expect(defaults.OPENROUTER_ALLOW_NON_ZDR).toBe(false);
     expect(defaults.OPENROUTER_ALLOW_DATA_COLLECTION).toBe(false);
 
-    expect(() =>
-      readConfig({
-        ...validEnvironment,
-        OPENROUTER_ALLOW_NON_ZDR: "true",
-        NODE_ENV: "production",
-      }),
-    ).toThrow(/development-only/);
+    const productionConfig = readConfig({
+      ...validEnvironment,
+      OPENROUTER_ALLOW_NON_ZDR: "true",
+      OPENROUTER_ALLOW_DATA_COLLECTION: "true",
+      NODE_ENV: "production",
+    });
+    expect(productionConfig.OPENROUTER_ALLOW_NON_ZDR).toBe(true);
+    expect(productionConfig.OPENROUTER_ALLOW_DATA_COLLECTION).toBe(true);
     expect(() =>
       readConfig({
         ...validEnvironment,
@@ -342,7 +340,7 @@ describe("adapter boundaries", () => {
     expect(beforeRequest).toHaveBeenCalledTimes(1);
   });
 
-  it("uses allow only after an eligible-endpoint policy rejection in opted-in development", async () => {
+  it("uses allow only after a policy rejection when explicitly enabled", async () => {
     const requestBodies: Array<Record<string, unknown>> = [];
     const attempts: unknown[] = [];
     let configFallbacks = 0;

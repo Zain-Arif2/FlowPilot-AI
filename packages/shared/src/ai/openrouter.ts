@@ -5,7 +5,6 @@ export interface OpenRouterConfig {
   readonly model: string;
   readonly timeoutMs: number;
   readonly baseUrl?: string;
-  readonly nodeEnv?: string | undefined;
   readonly allowNonZdr?: boolean;
   readonly allowDataCollectionFallback?: boolean;
   readonly onDataCollectionFallback?: () => void;
@@ -90,17 +89,8 @@ export function assertOpenRouterPrivacySettings(input: {
   readonly model: string;
   readonly allowNonZdr: boolean;
   readonly allowDataCollectionFallback?: boolean | undefined;
-  readonly nodeEnv?: string | undefined;
 }): void {
   const allowDataCollectionFallback = input.allowDataCollectionFallback ?? false;
-  if (
-    (input.allowNonZdr || allowDataCollectionFallback) &&
-    input.nodeEnv === "production"
-  ) {
-    throw new Error(
-      "OpenRouter privacy exceptions are development-only and cannot be enabled in production.",
-    );
-  }
   if (
     (input.allowNonZdr || allowDataCollectionFallback) &&
     !input.model.endsWith(":free")
@@ -182,7 +172,6 @@ export function createOpenRouterAdapter(
   assertOpenRouterPrivacySettings({
     model: config.model,
     allowNonZdr,
-    nodeEnv: config.nodeEnv,
     ...(config.allowDataCollectionFallback === undefined
       ? {}
       : { allowDataCollectionFallback: config.allowDataCollectionFallback }),
@@ -193,7 +182,6 @@ export function createOpenRouterAdapter(
   );
   let dataCollectionFallbackRequired = false;
   const canUseDataCollectionFallback =
-    config.nodeEnv !== "production" &&
     allowNonZdr &&
     config.allowDataCollectionFallback === true;
 
